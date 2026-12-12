@@ -10,7 +10,8 @@ Flickable {
     readonly property bool idle: status.state === "idle"
     readonly property bool recording: status.state === "recording"
     readonly property bool small: width < 960
-    readonly property int pad: small ? 17 : 23
+    readonly property bool stacked: width < 700
+    readonly property int pad: stacked ? 12 : small ? 17 : 23
     clip: true
     contentWidth: width
     contentHeight: Math.max(height, body.implicitHeight)
@@ -33,8 +34,8 @@ Flickable {
 
         Panel {
             Layout.fillWidth: true
-            Layout.preferredHeight: 165
-            Layout.minimumHeight: 165
+            Layout.preferredHeight: page.stacked ? 202 : 165
+            Layout.minimumHeight: Layout.preferredHeight
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: page.pad
@@ -58,38 +59,45 @@ Flickable {
                     }
                     Item { Layout.fillWidth: true }
                     Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignRight
+                        elide: Text.ElideRight
                         color: Backend.online ? Theme.accent : Theme.muted
                         text: Backend.online ? Backend.catalog.activeCount + " 路  ·  "
                               + Backend.catalog.activeRate + " 标量/秒" : "未连接"
                     }
                 }
-                RowLayout {
-                    spacing: 20
+                GridLayout {
+                    columns: page.stacked ? 3 : 4
+                    columnSpacing: page.stacked ? 6 : 20
+                    rowSpacing: 14
                     Layout.fillWidth: true
                     Readout {
                         caption: "录制时长"
                         value: Theme.clock(page.status.durationMs, false)
                         tone: page.recording ? Theme.red : Theme.text
                         monospace: true
-                        large: true
+                        large: !page.stacked
                         Layout.preferredWidth: 1
                     }
                     Readout {
                         caption: "样本行数"
                         value: String(page.status.rows)
                         monospace: true
-                        large: true
+                        large: !page.stacked
                         Layout.preferredWidth: 1
                     }
                     Readout {
                         caption: "CSV + 原始字节"
                         value: Theme.bytes(page.status.bytes)
                         monospace: true
-                        large: true
+                        large: !page.stacked
                         Layout.preferredWidth: 1
                     }
                     ActionButton {
-                        Layout.preferredHeight: 43
+                        Layout.columnSpan: page.stacked ? 3 : 1
+                        Layout.fillWidth: page.stacked
+                        Layout.preferredHeight: 44
                         Layout.preferredWidth: 134
                         primary: page.idle
                         danger: !page.idle
@@ -109,21 +117,24 @@ Flickable {
             }
         }
 
-        RowLayout {
+        GridLayout {
+            columns: page.stacked ? 1 : 2
             Layout.fillWidth: true
-            Layout.minimumHeight: 283
-            Layout.preferredHeight: 305
+            Layout.minimumHeight: page.stacked ? 636 : 283
+            Layout.preferredHeight: page.stacked ? 636 : 305
             Layout.fillHeight: true
-            spacing: 14
+            columnSpacing: 14
+            rowSpacing: 14
             Panel {
                 Layout.fillHeight: true
-                Layout.preferredWidth: page.width * 0.5
+                Layout.fillWidth: page.stacked
+                Layout.preferredWidth: page.stacked ? 1 : page.width * 0.5
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: page.pad
                     spacing: 12
                     Label { text: "写入设置"; color: Theme.text; font.weight: Font.DemiBold; font.pixelSize: 16 }
-                    Label { text: "根目录"; color: Theme.muted; font.pixelSize: 12 }
+                    Label { text: Theme.mobile ? "应用录制目录" : "根目录"; color: Theme.muted; font.pixelSize: 12 }
                     RowLayout {
                         Layout.fillWidth: true
                         Field {
@@ -136,6 +147,7 @@ Flickable {
                             ToolTip.text: text
                         }
                         ActionButton {
+                            visible: !Theme.mobile
                             text: "选择目录"
                             enabled: page.idle
                             onClicked: {
@@ -237,11 +249,13 @@ Flickable {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.max(109, summary.implicitHeight + 34)
             Layout.minimumHeight: 109
-            RowLayout {
+            GridLayout {
                 id: summary
+                columns: page.stacked ? 1 : 2
                 anchors.fill: parent
                 anchors.margins: 17
-                spacing: 16
+                rowSpacing: 10
+                columnSpacing: 16
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 7
@@ -262,6 +276,7 @@ Flickable {
                     }
                 }
                 ActionButton {
+                    Layout.fillWidth: page.stacked
                     text: "回放本次录制"
                     enabled: page.idle && page.status.canReplay
                     onClicked: Backend.openLastRecording()

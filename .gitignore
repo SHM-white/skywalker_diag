@@ -16,3 +16,12 @@
 *.user.*
 .DS_Store
 Thumbs.db
+
+# Mobile signing credentials
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+*.p8
+*.key
+*.password

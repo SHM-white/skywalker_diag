@@ -1,6 +1,6 @@
 # SkyWalker 诊断台 · SirinLink V2
 
-桌面优先的 Qt 6 / QML 上位机。支持内置模拟设备和桌面串口、变量订阅与滚动曲线、运行参数读写、三文件录制、CSV 时间轴回放和本地视图配置。
+支持桌面和移动端的 Qt 6 / QML 上位机。支持内置模拟设备和桌面串口、变量订阅与滚动曲线、运行参数读写、三文件录制、CSV 时间轴回放和本地视图配置。
 
 **交付状态**　本工程已在 Debian 13（WSL2）用 Qt 6.8.2 编译并启动界面，并用 Qt 6.8.3 和 MinGW-w64 交叉编译出 Windows x64 版本。Windows 启动及串口联调待在目标机器上验证。16 路 × 100 Hz 是设计目标，实际性能和设备兼容性有待确认。
 
@@ -110,9 +110,41 @@ open build-macos/skywalker_diag.app
 
 ### GitHub Actions
 
-[构建工作流](.github/workflows/build.yml)使用 Qt 6.8.3，在推送、拉取请求和手动触发时编译 Linux x64、Windows x64、macOS arm64、Android arm64-v8a 和 iOS arm64。Windows 构建成功后，可从运行页面的 Artifacts 下载 `skywalker-diag-windows-x64`，解压并运行 `bin/skywalker_diag.exe`。Android 编译原生应用目标，iOS 编译未签名的设备版。
+[构建工作流](.github/workflows/build.yml)使用 Qt 6.8.3，在推送、拉取请求和手动触发时编译 Linux x64、Windows x64、macOS arm64、Android arm64-v8a 和 iOS arm64。Windows 构建成功后，可从运行页面的 Artifacts 下载 `skywalker-diag-windows-x64`，解压并运行 `bin/skywalker_diag.exe`。移动端包在同一运行页面下载，签名方式见下文。
 
 将工作流合入默认分支后，在 GitHub 打开 **Actions → Publish release → Run workflow**，选择要发布的分支并填写标签（例如 `v2.0.0`）。[发布工作流](.github/workflows/release.yml)优先复用同一提交在 CI 中生成的最新有效 Windows x64 产物。没有可复用的产物时，它会调用同一套 Windows 构建，并使用该分支可访问的 Qt SDK 缓存。应用包准备完成后，工作流会发布 Release、生成说明并附上 ZIP。已存在的标签必须指向本次构建的提交。
+
+### Android 和 iOS
+
+在 **Actions → Build** 选择运行记录，下载 Artifacts 并解压。两端应用标识均为 `org.skywalker.diag`。
+
+| 产物 | 默认签名与用途 |
+| --- | --- |
+| `skywalker-diag-android-arm64-v8a` | Android 9 及以上的 ARM64 手机或平板。文件名带 `temporary` 的 APK 使用本次构建临时生成的签名，可直接安装。每次签名不同，不能覆盖其他签名的版本。卸载会删除应用内数据 |
+| `skywalker-diag-ios-arm64` | iPhone 和 iPad 设备版。文件名带 `unsigned` 的 IPA 用于后续签名，不能直接安装，也不能用于模拟器 |
+
+**固定签名**　工作流只在从 `main` 手动运行 **Build** 时读取下列 GitHub Actions Secrets。两组独立配置，未提供凭据的平台沿用默认方式。不要把密码或证书提交到仓库。
+
+- Android 使用 `ANDROID_KEYSTORE_BASE64` 和 `ANDROID_KEYSTORE_PASSWORD`。前者是 PKCS#12 文件的 Base64，别名为 `skywalker`，密钥密码与库密码相同。需要覆盖升级时请备份并复用同一个密钥。
+- iOS 使用 `IOS_P12_BASE64`、`IOS_P12_PASSWORD` 和 `IOS_PROFILE_BASE64`。前者是含 Apple 签名证书和私钥的 P12，后者是对应的开发或 Ad Hoc 描述文件，均以 Base64 保存。描述文件需匹配应用标识和测试设备。工作流在临时钥匙串中导入证书并交给 Xcode 签名，不会发布到商店。
+
+**本地构建 Android**　安装 JDK 17、Android SDK 平台 35、Build Tools 35.0.0、NDK 26.1.10909125，以及同版本的桌面 Qt 和 Android ARM64 Qt。以下示例假设已设置 `ANDROID_HOME`、`JAVA_HOME` 和 `QT_ROOT`，且 `QT_ROOT` 指向 Qt 版本目录。
+
+```sh
+"$QT_ROOT/android_arm64_v8a/bin/qt-cmake" -S . -B build-android -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH="$QT_ROOT/gcc_64" \
+  -DANDROID_SDK_ROOT="$ANDROID_HOME" -DANDROID_NDK_ROOT="$ANDROID_HOME/ndk/26.1.10909125"
+cmake --build build-android --target apk --parallel
+mkdir -p dist
+"$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KEY_DIR/android.p12" \
+  --ks-key-alias skywalker --ks-pass "file:$KEY_DIR/android.password" --v4-signing-enabled false \
+  --out dist/skywalker-diag-android-arm64-v8a.apk \
+  build-android/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+```
+
+签名前设置 `KEY_DIR` 指向仓库外的密钥目录。iOS 本地构建需要 macOS、Xcode 和 Qt iOS，可参照 [Build 工作流](.github/workflows/build.yml) 的 iOS 任务。
+
+**手机操作**　底栏切换五个页面。连接模拟设备后，在曲线页点 **变量目录** 编辑订阅，点 **看曲线** 返回。右上角 **视图** 菜单支持导入和导出 JSON。录制写入应用自己的目录，回放页的 **本机录制** 可打开历史会话，**打开 CSV** 可选择外部文件。手机端不提供 USB 串口。
 
 ## 4. 无硬件演示
 
@@ -159,7 +191,7 @@ open build-macos/skywalker_diag.app
 
 ## 6. 录制、回放和时间
 
-根目录默认为系统文档目录下的 `SkyWalker`。录制时新建 `SL2_<UTC时间>_<随机后缀>/`，避免覆盖已有文件。
+桌面根目录默认为系统文档目录下的 `SkyWalker`。Android 使用应用内部数据目录，iOS 使用应用文档目录。录制时新建 `SL2_<UTC时间>_<随机后缀>/`，避免覆盖已有文件。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -173,7 +205,7 @@ open build-macos/skywalker_diag.app
 
 ## 7. 本地视图和交付边界
 
-- 启动恢复文件是 Qt `AppConfigLocation` 下的 `last_view.json`。实际绝对路径显示在设备连接页底部。正常修改后延迟写入，退出时再保存一次。配置采用临时文件提交方式。
+- 启动恢复文件是 Qt `AppConfigLocation` 下的 `last_view.json`。实际绝对路径显示在设备连接页底部。正常修改后延迟写入，退出时再保存一次。本地配置采用临时文件提交方式。Android 系统文件选择器授权的文档直接写入。
 - `connection` 保存模拟或串口选择、端口名和波特率。`layout` 保存普通窗口尺寸、最大化、当前页面、目录宽度及显隐、分轨和时间窗。`traces` 按变量名保存选中状态、频率、颜色、显隐及自动或手动量程。`recordDirectory` 保存录制根目录。
 - 视图中的选中状态反映界面目标，包含尚未应用的勾选。连接成功后按该目标恢复，频率不符合新目录限制时提示修正。在线载入视图会直接更新外观，订阅修改需点 **应用订阅**，连接设置下次连接时生效。
 - 若上次配置损坏，应用回退到示例视图并暂停自动保存，以保留原文件。手动导入有效配置或导出视图后恢复自动保存。

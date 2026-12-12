@@ -4,7 +4,7 @@ import SkyWalker.Diag
 
 ComboBox {
     id: control
-    implicitHeight: 36
+    implicitHeight: Theme.mobile ? 44 : 36
     implicitWidth: 142
     font.pixelSize: 13
     leftPadding: 11
@@ -36,7 +36,7 @@ ComboBox {
         id: option
         required property int index
         width: control.width
-        height: 34
+        height: Theme.mobile ? 44 : 34
         highlighted: control.highlightedIndex === index
         contentItem: Text {
             text: control.textAt(option.index)

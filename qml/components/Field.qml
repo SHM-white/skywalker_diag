@@ -6,7 +6,7 @@ TextField {
     id: input
     property bool invalid: false
 
-    implicitHeight: 36
+    implicitHeight: Theme.mobile ? 44 : 36
     implicitWidth: 152
     leftPadding: 10
     rightPadding: 10

@@ -9,6 +9,8 @@ Item {
     readonly property var playback: Backend.replay
     readonly property bool ready: playback.ready
     readonly property bool loading: playback.loading
+    readonly property bool stacked: width < 610
+    readonly property bool shortView: height < 340
     readonly property bool compact: width < 950
 
     Dialogs.FileDialog {
@@ -21,17 +23,56 @@ Item {
         onAccepted: Backend.loadReplay(selectedFile)
     }
 
+    Popup {
+        id: saved
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(440, parent.width - 24)
+        height: Math.min(480, parent.height - 32)
+        modal: true
+        focus: true
+        background: Panel {}
+        onAboutToShow: files.model = Backend.localRecordings()
+        contentItem: ColumnLayout {
+            RowLayout {
+                Label { text: "本机录制"; color: Theme.text; font.pixelSize: 16 }
+                Item { Layout.fillWidth: true }
+                ActionButton { text: "关闭"; onClicked: saved.close() }
+            }
+            ListView {
+                id: files
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                ScrollBar.vertical: ScrollBar {}
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: files.width
+                    height: 52
+                    text: modelData.name
+                    onClicked: {
+                        saved.close()
+                        Backend.loadReplay(modelData.url)
+                    }
+                }
+                Label { anchors.centerIn: parent; visible: !files.count; text: "暂无录制"; color: Theme.muted }
+            }
+        }
+    }
+
     function chooseCsv() {
-        csv.currentFolder = Backend.recordFolder()
+        if (!Theme.mobile)
+            csv.currentFolder = Backend.recordFolder()
         csv.open()
     }
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: page.shortView ? 4 : 10
         Panel {
+            visible: !page.shortView || !page.ready
             Layout.fillWidth: true
-            Layout.preferredHeight: 63
+            Layout.preferredHeight: page.compact ? 54 : 63
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 14
@@ -44,13 +85,15 @@ Item {
                     onClicked: page.chooseCsv()
                 }
                 ActionButton {
-                    visible: Backend.recording.canReplay
-                    text: "最近录制"
+                    visible: Theme.mobile || Backend.recording.canReplay
+                    text: Theme.mobile ? "本机录制" : "最近录制"
                     enabled: !page.loading
-                    onClicked: Backend.openLastRecording()
+                    onClicked: Theme.mobile ? saved.open() : Backend.openLastRecording()
                 }
                 Label {
                     id: file
+                    visible: !page.stacked
+                    Layout.minimumWidth: 0
                     Layout.leftMargin: 7
                     Layout.fillWidth: true
                     elide: Text.ElideMiddle
@@ -118,23 +161,32 @@ Item {
         Panel {
             visible: page.ready
             Layout.fillWidth: true
-            Layout.preferredHeight: 88
-            RowLayout {
+            Layout.preferredHeight: page.stacked ? 112 : page.shortView ? 60 : 88
+            GridLayout {
+                columns: page.stacked ? 3 : page.shortView ? 5 : 4
                 anchors.fill: parent
-                anchors.margins: 14
-                spacing: page.compact ? 9 : 14
+                anchors.margins: page.compact ? 6 : 14
+                columnSpacing: page.compact ? 6 : 14
+                rowSpacing: 4
                 ActionButton {
+                    Layout.row: 0
+                    Layout.column: 0
                     primary: true
                     text: page.playback.playing ? "暂停" : "播放"
                     enabled: !page.playback.seeking && !timeline.pressed && page.playback.durationMs > 0
                     onClicked: Backend.play(!page.playback.playing)
                 }
                 ActionButton {
-                    text: "回到开头"
+                    Layout.row: 0
+                    Layout.column: 1
+                    text: page.shortView && page.stacked ? "关闭" : "回到开头"
                     compact: true
-                    onClicked: Backend.seek(0)
+                    onClicked: page.shortView && page.stacked ? Backend.closeReplay() : Backend.seek(0)
                 }
                 ColumnLayout {
+                    Layout.row: page.stacked ? 1 : 0
+                    Layout.column: page.stacked ? 0 : 2
+                    Layout.columnSpan: page.stacked ? 3 : 1
                     Layout.fillWidth: true
                     spacing: 1
                     RowLayout {
@@ -212,12 +264,21 @@ Item {
                 }
                 Choice {
                     id: speed
+                    Layout.row: 0
+                    Layout.column: page.stacked ? 2 : 3
                     Layout.preferredWidth: 97
                     readonly property var factors: [0.25, 0.5, 1, 1.5, 2, 4]
                     model: ["0.25 倍", "0.5 倍", "1 倍", "1.5 倍", "2 倍", "4 倍"]
                     currentIndex: factors.indexOf(page.playback.speed)
                     Accessible.name: "播放速度"
                     onActivated: function(i) { Backend.speed(factors[i]) }
+                }
+                ActionButton {
+                    Layout.row: 0
+                    Layout.column: 4
+                    visible: page.shortView && !page.stacked
+                    text: "关闭"
+                    onClicked: Backend.closeReplay()
                 }
             }
         }

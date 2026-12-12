@@ -82,7 +82,7 @@ bool ViewConfig::load(const QString &path, ViewConfig &config, QString &error)
     next.catalogVisible = layout.value("catalogVisible").toBool(true);
     next.stacked = layout.value("stacked").toBool();
     next.seconds = layout.value("seconds").toInt();
-    if (next.width < 960 || next.width > 32768 || next.height < 640 || next.height > 32768
+    if (next.width < 320 || next.width > 32768 || next.height < 320 || next.height > 32768
         || next.page < 0 || next.page > 4 || next.catalogWidth < 360 || next.catalogWidth > 800
         || !validSeconds(next.seconds)) {
         error = QStringLiteral("窗口大小、页面或时间范围无效");
@@ -133,6 +133,19 @@ bool ViewConfig::save(const QString &path, QString &error) const
     }
     const QJsonObject root{{"version", 1}, {"connection", connection}, {"layout", layout},
                            {"recordDirectory", recordDirectory}, {"traces", channels}};
+    const auto data = QJsonDocument(root).toJson(QJsonDocument::Indented);
+#ifdef Q_OS_ANDROID
+    // A document provider grants access to one file, not to sibling temporary files.
+    if (path.startsWith(QStringLiteral("content://"))) {
+        QFile document(path);
+        if (!document.open(QIODevice::WriteOnly | QIODevice::Truncate)
+            || document.write(data) != data.size() || !document.flush()) {
+            error = document.errorString();
+            return false;
+        }
+        return true;
+    }
+#endif
     if (path.isEmpty() || !QDir().mkpath(QFileInfo(path).absolutePath())) {
         error = QStringLiteral("无法创建视图文件目录");
         return false;
@@ -142,7 +155,6 @@ bool ViewConfig::save(const QString &path, QString &error) const
         error = file.errorString();
         return false;
     }
-    const auto data = QJsonDocument(root).toJson(QJsonDocument::Indented);
     if (file.write(data) != data.size() || !file.commit()) {
         error = file.errorString();
         return false;

@@ -89,6 +89,25 @@ set_target_properties(skywalker_diag PROPERTIES
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
 )
 
+if(ANDROID)
+    math(EXPR android_version_code
+        "${PROJECT_VERSION_MAJOR} * 10000 + ${PROJECT_VERSION_MINOR} * 100 + ${PROJECT_VERSION_PATCH}")
+    set_target_properties(skywalker_diag PROPERTIES
+        QT_ANDROID_PACKAGE_NAME org.skywalker.diag
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
+        QT_ANDROID_VERSION_CODE "${android_version_code}"
+        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+        QT_ANDROID_MIN_SDK_VERSION 28
+        QT_ANDROID_TARGET_SDK_VERSION 35
+        QT_ANDROID_SDK_BUILD_TOOLS_REVISION 35.0.0
+    )
+elseif(IOS)
+    set_target_properties(skywalker_diag PROPERTIES
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.skywalker.diag
+    )
+endif()
+
 install(TARGETS skywalker_diag
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}

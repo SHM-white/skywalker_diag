@@ -6,6 +6,8 @@ import SkyWalker.Diag
 Panel {
     id: view
     required property var catalog
+    property bool singlePane: false
+    signal showChannels()
     property bool replay: false
     property int focusRow: -1
     readonly property bool compact: width < 530
@@ -25,9 +27,11 @@ Panel {
             Layout.fillWidth: true
             Layout.leftMargin: view.compact ? 9 : 15
             Layout.rightMargin: view.compact ? 9 : 15
+            visible: !view.replay || view.height >= 156
             Layout.preferredHeight: 53
             spacing: view.compact ? 5 : 9
             Label {
+                visible: view.width >= 340 || view.replay
                 text: view.replay ? "回放曲线" : "实时曲线"
                 color: Theme.text
                 font.pixelSize: view.compact ? 14 : 16
@@ -42,7 +46,7 @@ Panel {
             Item { Layout.fillWidth: true }
             Choice {
                 Layout.preferredWidth: 85
-                Layout.preferredHeight: 31
+                Layout.preferredHeight: Theme.mobile ? 44 : 31
                 model: ["2 秒", "5 秒", "10 秒", "20 秒", "30 秒", "60 秒"]
                 currentIndex: Theme.windows.indexOf(Backend.view.seconds)
                 Accessible.name: "显示时间范围"
@@ -58,15 +62,15 @@ Panel {
             ActionButton {
                 visible: !view.replay
                 compact: true
-                text: Backend.view.catalogVisible ? "收起目录" : "展开目录"
-                onClicked: Backend.showCatalog(!Backend.view.catalogVisible)
+                text: view.singlePane ? "变量目录" : Backend.view.catalogVisible ? "收起目录" : "展开目录"
+                onClicked: view.singlePane ? view.showChannels() : Backend.showCatalog(!Backend.view.catalogVisible)
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 132
+            Layout.minimumHeight: view.height < 230 ? 86 : 132
             color: "#0b141f"
 
             Flickable {
@@ -105,7 +109,7 @@ Panel {
             }
         }
         RowLayout {
-            visible: view.catalog.activeCount > 0
+            visible: view.catalog.activeCount > 0 && view.height >= 328
             Layout.fillWidth: true
             Layout.leftMargin: 13
             Layout.rightMargin: 13
@@ -134,7 +138,7 @@ Panel {
         }
         GridView {
             id: readouts
-            visible: view.catalog.activeCount > 0
+            visible: view.catalog.activeCount > 0 && view.height >= 225
             readonly property int cols: Math.max(2, Math.floor((view.width - 20) / 177))
             Layout.leftMargin: 8
             Layout.rightMargin: 8
@@ -186,7 +190,7 @@ Panel {
                         spacing: 5
                         Button {
                             id: toggle
-                            Layout.preferredWidth: 17
+                            Layout.preferredWidth: Theme.mobile ? 32 : 17
                             Layout.preferredHeight: 42
                             Accessible.name: (card.traceVisible ? "隐藏 " : "显示 ") + card.channelName
                             background: Rectangle {

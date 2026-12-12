@@ -5,6 +5,9 @@ import SkyWalker.Diag
 
 Panel {
     id: table
+    property bool singlePane: false
+    signal showPlot()
+    readonly property bool shortView: height < 420
     readonly property var catalog: Backend.catalog
     readonly property bool editable: Backend.online && !Backend.ratesBusy
     readonly property bool compact: width < 505
@@ -33,12 +36,13 @@ Panel {
             Label { text: String(table.catalog.count); color: Theme.subtle; font.family: Theme.mono }
             Item { Layout.fillWidth: true }
             Label { text: "已选 " + table.catalog.selectedCount + " 路"; color: Theme.accent }
+            ActionButton { visible: table.singlePane; text: "看曲线"; onClicked: table.showPlot() }
         }
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: table.side
             Layout.rightMargin: table.side
-            Layout.bottomMargin: 12
+            Layout.bottomMargin: table.shortView ? 2 : 12
             enabled: table.editable
             spacing: 6
             ActionButton {
@@ -55,10 +59,11 @@ Panel {
             }
             ActionButton { compact: true; text: "清空"; onClicked: table.catalog.preset(0) }
             Item { Layout.fillWidth: true }
-            Label { text: "频率单位  Hz"; color: Theme.subtle; font.pixelSize: 11 }
+            Label { text: table.width < 355 ? "Hz" : "频率单位  Hz"; color: Theme.subtle; font.pixelSize: 11 }
         }
         Rectangle {
             Layout.fillWidth: true
+            visible: !table.shortView
             Layout.preferredHeight: 33
             color: Theme.raised
             RowLayout {
@@ -131,14 +136,15 @@ Panel {
                         enabled: table.editable && row.maxHz >= 5
                         checked: row.chosen
                         padding: 0
-                        Layout.preferredWidth: 23
+                        Layout.preferredWidth: Theme.mobile ? 31 : 23
+                        Layout.preferredHeight: Theme.mobile ? 44 : 32
                         Accessible.name: "订阅 " + row.channelName
                         onToggled: table.catalog.choose(row.sourceRow, checked)
                     }
                     Button {
                         id: styleButton
-                        Layout.preferredWidth: 20
-                        Layout.preferredHeight: 32
+                        Layout.preferredWidth: Theme.mobile ? 30 : 20
+                        Layout.preferredHeight: Theme.mobile ? 44 : 32
                         hoverEnabled: true
                         Accessible.name: row.channelName + " 曲线设置"
                         background: Rectangle {
@@ -215,7 +221,7 @@ Panel {
                         id: target
                         enabled: table.editable && row.maxHz >= 5
                         Layout.preferredWidth: table.targetWidth
-                        Layout.preferredHeight: 30
+                        Layout.preferredHeight: Theme.mobile ? 44 : 30
                         leftPadding: 2
                         rightPadding: 2
                         font.family: Theme.mono
@@ -254,9 +260,10 @@ Panel {
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.margins: 13
+            Layout.margins: table.shortView ? 4 : 13
             spacing: 10
             RowLayout {
+                visible: !table.shortView
                 Label {
                     text: table.catalog.totalRate + " / 8000 标量每秒"
                     color: table.catalog.rateError ? Theme.red : Theme.muted

@@ -56,6 +56,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Install Qt for Android
         uses: jurplel/install-qt-action@v4
         with:
@@ -68,7 +73,7 @@ jobs:
       - name: Install Android SDK and NDK
         run: >-
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "platforms;android-35" "ndk;$ANDROID_NDK_VERSION"
+          "platforms;android-35" "build-tools;35.0.0" "ndk;$ANDROID_NDK_VERSION"
 
       - name: Configure
         run: >-
@@ -76,8 +81,42 @@ jobs:
           "-DANDROID_SDK_ROOT=$ANDROID_HOME"
           "-DANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
 
-      - name: Build
-        run: cmake --build build --target skywalker_diag --parallel 2
+      - name: Build APK
+        run: cmake --build build --target apk --parallel 2
+
+      - name: Sign APK
+        env:
+          KEYSTORE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          PASSWORD: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/android.p12"
+          trap 'rm -f "$key"' EXIT
+          if [[ -z "$KEYSTORE" && -z "$PASSWORD" ]]; then
+            export PASSWORD="$(openssl rand -hex 32)"
+            keytool -genkeypair -storetype PKCS12 -keystore "$key" -alias skywalker \
+              -storepass:env PASSWORD -keyalg RSA -keysize 3072 -validity 365 \
+              -dname "CN=SkyWalker CI"
+            variant=temporary
+          else
+            : "${KEYSTORE:?Missing Android keystore}" "${PASSWORD:?Missing Android password}"
+            printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+            variant=signed
+          fi
+          apk="skywalker-diag-android-arm64-v8a-$variant.apk"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-key-alias skywalker --ks-pass env:PASSWORD \
+            --v4-signing-enabled false --out "$apk" \
+            build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+          "$signer" verify "$apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: skywalker-diag-android-arm64-v8a
+          path: skywalker-diag-android-arm64-v8a-*.apk
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
 
   ios:
     name: iOS arm64 Release
@@ -95,12 +134,60 @@ jobs:
           arch: ios
           cache: true
 
-      - name: Configure an unsigned device build
+      - name: Configure iOS device build
         run: >-
           "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build -G Xcode
-          -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+          -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
 
-      - name: Build
-        run: >-
-          cmake --build build --config Release --parallel 2
-          -- -destination 'generic/platform=iOS'
+      - name: Build and package IPA
+        env:
+          P12: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.IOS_P12_BASE64 || '' }}
+          PASSWORD: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.IOS_P12_PASSWORD || '' }}
+          PROFILE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.IOS_PROFILE_BASE64 || '' }}
+        run: |
+          variant=unsigned
+          options=(-destination 'generic/platform=iOS')
+          if [[ -n "$P12" || -n "$PROFILE" || -n "$PASSWORD" ]]; then
+            : "${P12:?Missing signing identity}" "${PROFILE:?Missing provisioning profile}"
+            umask 077
+            dir="$(mktemp -d)"
+            chain="$dir/ios.keychain-db"
+            pass="$(openssl rand -hex 32)"
+            trap 'security delete-keychain "$chain" || true; rm -rf "$dir"' EXIT
+            printf '%s' "$P12" | base64 -D > "$dir/ios.p12"
+            printf '%s' "$PROFILE" | base64 -D > "$dir/ios.mobileprovision"
+            security create-keychain -p "$pass" "$chain"
+            security unlock-keychain -p "$pass" "$chain"
+            security import "$dir/ios.p12" -k "$chain" -P "$PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$chain"
+            security list-keychains -d user -s "$chain"
+            identity="$(security find-identity -v -p codesigning "$chain" | awk '/1\)/ {print $2}')"
+            security cms -D -i "$dir/ios.mobileprovision" > "$dir/profile.plist"
+            uuid="$(/usr/libexec/PlistBuddy -c 'Print UUID' "$dir/profile.plist")"
+            team="$(/usr/libexec/PlistBuddy -c 'Print TeamIdentifier:0' "$dir/profile.plist")"
+            profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+            mkdir -p "$profiles"
+            cp "$dir/ios.mobileprovision" "$profiles/$uuid.mobileprovision"
+            options+=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Manual "DEVELOPMENT_TEAM=$team"
+                      "CODE_SIGN_IDENTITY=${identity:?No valid signing identity}" "PROVISIONING_PROFILE_SPECIFIER=$uuid")
+            variant=signed
+            unset P12 PASSWORD PROFILE
+          fi
+          cmake --build build --target skywalker_diag --config Release --parallel 2 -- "${options[@]}"
+          app="$(find build -type d -name skywalker_diag.app -path '*/Release*/*' -print -quit)"
+          test -f "$app/Info.plist"
+          if [[ "$variant" == signed ]]; then
+            codesign --verify --deep --strict "$app"
+          fi
+          mkdir Payload
+          ditto "$app" Payload/skywalker_diag.app
+          ditto -c -k --keepParent Payload "skywalker-diag-ios-arm64-$variant.ipa"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: skywalker-diag-ios-arm64
+          path: skywalker-diag-ios-arm64-*.ipa
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true

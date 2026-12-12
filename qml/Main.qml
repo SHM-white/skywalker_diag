@@ -6,8 +6,8 @@ import SkyWalker.Diag
 
 ApplicationWindow {
     id: window
-    minimumWidth: 960
-    minimumHeight: 640
+    minimumWidth: Theme.mobile ? 0 : 320
+    minimumHeight: Theme.mobile ? 0 : 320
     title: "SkyWalker 诊断台 · SirinLink V2"
     color: Theme.base
     font.pixelSize: 13
@@ -23,9 +23,10 @@ ApplicationWindow {
     palette.toolTipText: Theme.text
     palette.placeholderText: Theme.subtle
 
+    readonly property bool compact: Theme.mobile || width < 960 || height < 600
     readonly property bool narrow: width < 1150
-    readonly property int railWidth: narrow ? 126 : 164
-    readonly property int edge: narrow ? 14 : 22
+    readonly property int railWidth: compact ? 0 : narrow ? 126 : 164
+    readonly property int edge: compact ? 8 : narrow ? 14 : 22
     readonly property var sections: ["设备连接", "实时变量", "设备参数", "数据录制", "历史回放"]
     readonly property color linkColor: Backend.online ? Theme.accent
                                        : Backend.connectedOrTrying ? Theme.amber : Theme.subtle
@@ -33,6 +34,10 @@ ApplicationWindow {
     property bool restoring: true
 
     function restoreWindow() {
+        if (Theme.mobile) {
+            showMaximized()
+            return
+        }
         restoring = true
         const prefs = Backend.view
         if (visibility === Window.Maximized && !prefs.maximized)
@@ -94,6 +99,7 @@ ApplicationWindow {
 
     Rectangle {
         id: rail
+        visible: !window.compact
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: footerBar.top
@@ -226,18 +232,20 @@ ApplicationWindow {
         anchors.right: parent.right
         anchors.leftMargin: window.edge
         anchors.rightMargin: window.edge
-        height: window.height < 750 ? 60 : 74
+        height: window.compact ? 52 : window.height < 750 ? 60 : 74
         spacing: 10
         Label {
             text: window.sections[Backend.view.page]
             color: Theme.text
-            font.pixelSize: 22
+            font.pixelSize: window.compact ? 17 : 22
             font.weight: Font.DemiBold
         }
         Item { Layout.fillWidth: true }
         Rectangle { width: 8; height: 8; radius: 4; color: window.linkColor }
         Label {
-            Layout.maximumWidth: Math.max(118, titleBar.width - 535)
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: window.compact ? Math.max(50, titleBar.width - 184)
+                                                : Math.max(118, titleBar.width - 535)
             text: Backend.online ? Backend.endpoint : Backend.phase === "retry" ? "等待重连"
                   : Backend.connectedOrTrying ? Backend.detail : "未连接"
             textFormat: Text.PlainText
@@ -249,16 +257,29 @@ ApplicationWindow {
             ToolTip.text: Backend.detail
         }
         ActionButton {
-            visible: Backend.view.page !== 0
+            visible: !window.compact && Backend.view.page !== 0
             text: Backend.connectedOrTrying ? "断开" : "去连接"
             danger: Backend.connectedOrTrying
             compact: true
             enabled: Backend.phase !== "closing"
             onClicked: Backend.connectedOrTrying ? Backend.disconnectDevice() : Backend.setPage(0)
         }
-        Rectangle { Layout.leftMargin: 5; Layout.rightMargin: 5; width: 1; height: 22; color: Theme.line }
-        ActionButton { text: "载入视图"; compact: true; onClicked: openFile.open() }
-        ActionButton { text: "保存视图"; compact: true; onClicked: saveFile.open() }
+        Rectangle { visible: !window.compact; Layout.leftMargin: 5; Layout.rightMargin: 5; width: 1; height: 22; color: Theme.line }
+        ActionButton { visible: !window.compact; text: "载入视图"; compact: true; onClicked: openFile.open() }
+        ActionButton { visible: !window.compact; text: "保存视图"; compact: true; onClicked: saveFile.open() }
+        ActionButton {
+            visible: window.compact
+            text: "视图"
+            onClicked: viewMenu.open()
+            Menu {
+                id: viewMenu
+                x: parent.width - width
+                y: parent.height
+                MenuItem { text: "载入视图"; onTriggered: openFile.open() }
+                MenuItem { text: "保存视图"; onTriggered: saveFile.open() }
+                MenuItem { text: "载入示例视图"; onTriggered: Backend.exampleView() }
+            }
+        }
     }
 
     StackLayout {
@@ -282,10 +303,46 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: 38
+        height: window.compact ? 52 : 38
         color: Theme.rail
         Rectangle { width: parent.width; height: 1; color: Theme.line }
         RowLayout {
+            visible: window.compact
+            anchors.fill: parent
+            anchors.margins: 3
+            spacing: 2
+            Repeater {
+                model: ["连接", "曲线", "参数", "录制", "回放"]
+                delegate: ActionButton {
+                    id: navButton
+                    required property int index
+                    required property string modelData
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    flat: true
+                    text: modelData
+                    checked: Backend.view.page === index
+                    Accessible.name: window.sections[index]
+                    onClicked: {
+                        Qt.inputMethod.hide()
+                        Backend.setPage(index)
+                    }
+                    Rectangle {
+                        visible: (navButton.index === 3 && window.capturing) || (navButton.index === 4 && Backend.replay.playing)
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 5
+                        width: 6
+                        height: 6
+                        radius: 3
+                        color: navButton.index === 3 ? Theme.red : Theme.blue
+                    }
+                }
+            }
+        }
+        RowLayout {
+            visible: !window.compact
             anchors.fill: parent
             anchors.leftMargin: 16
             anchors.rightMargin: 16

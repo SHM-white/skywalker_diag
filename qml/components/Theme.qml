@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 
 QtObject {
+    readonly property bool mobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
     readonly property color base: "#0a121d"
     readonly property color rail: "#0e1926"
     readonly property color panel: "#111e2d"
@@ -19,7 +20,7 @@ QtObject {
     readonly property color amber: "#ffc16b"
     readonly property color red: "#ff8390"
     readonly property string mono: Qt.platform.os === "windows" ? "Consolas"
-                                  : Qt.platform.os === "osx" ? "Menlo" : "Monospace"
+                                  : (Qt.platform.os === "osx" || Qt.platform.os === "ios") ? "Menlo" : "Monospace"
     readonly property var windows: [2, 5, 10, 20, 30, 60]
     readonly property var swatches: [
         "#40debf", "#67aaff", "#ffb35b", "#c99dff", "#ff788e", "#e1da68", "#67d5ff", "#a3e17c",

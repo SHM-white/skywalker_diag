@@ -5,13 +5,16 @@ import SkyWalker.Diag
 
 Item {
     id: page
+    readonly property bool singlePane: width < 790 || height < 420
+    property bool choosing: false
     Panel {
         anchors.fill: parent
         visible: !Backend.online
         EmptyState {
             anchors.fill: parent
             heading: Backend.connectedOrTrying ? "等待设备目录" : "先连接设备"
-            detail: Backend.connectedOrTrying ? Backend.detail : "可使用内置模拟设备查看 16 路变量，也可以连接桌面串口。"
+            detail: Backend.connectedOrTrying ? Backend.detail
+                    : !Backend.serialAvailable ? "连接内置模拟设备即可查看 16 路变量。" : "可使用内置模拟设备查看 16 路变量，也可以连接桌面串口。"
             actionText: "前往设备连接"
             onActivated: Backend.setPage(0)
         }
@@ -23,14 +26,17 @@ Item {
         ChannelTable {
             id: channels
             Layout.fillHeight: true
-            Layout.preferredWidth: Math.min(Backend.view.catalogWidth, Math.max(360, page.width - 410))
-            Layout.minimumWidth: 360
-            visible: Backend.view.catalogVisible
+            Layout.fillWidth: page.singlePane
+            Layout.preferredWidth: page.singlePane ? 1 : Math.min(Backend.view.catalogWidth, Math.max(360, page.width - 410))
+            Layout.minimumWidth: page.singlePane ? 0 : 360
+            visible: page.singlePane ? page.choosing : Backend.view.catalogVisible
+            singlePane: page.singlePane
+            onShowPlot: page.choosing = false
         }
         Item {
             Layout.fillHeight: true
             Layout.preferredWidth: 14
-            visible: Backend.view.catalogVisible
+            visible: !page.singlePane && Backend.view.catalogVisible
             Rectangle {
                 anchors.centerIn: parent
                 width: 3
@@ -61,7 +67,10 @@ Item {
         TraceView {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumWidth: 380
+            Layout.minimumWidth: page.singlePane ? 0 : 380
+            visible: !page.singlePane || !page.choosing
+            singlePane: page.singlePane
+            onShowChannels: page.choosing = true
             catalog: Backend.catalog
         }
     }

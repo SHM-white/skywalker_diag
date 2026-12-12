@@ -28,6 +28,11 @@ QString serialText(const sl::Identity &id)
 
 QString filePath(const QUrl &url)
 {
+#ifdef Q_OS_ANDROID
+    // The system document picker grants access to this URI through Qt's file engine.
+    if (url.scheme() == QStringLiteral("content"))
+        return url.toString(QUrl::FullyEncoded);
+#endif
     return url.isLocalFile() ? QDir::cleanPath(url.toLocalFile()) : QString();
 }
 }
@@ -509,8 +514,8 @@ void AppController::rememberWindow(int width, int height, bool maximized)
 {
     m_view.maximized = maximized;
     if (!maximized) {
-        m_view.width = std::clamp(width, 960, 32768);
-        m_view.height = std::clamp(height, 640, 32768);
+        m_view.width = std::clamp(width, 320, 32768);
+        m_view.height = std::clamp(height, 320, 32768);
     }
     remember(false);
 }
@@ -536,9 +541,16 @@ void AppController::persist()
 
 void AppController::defaultFolder()
 {
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
     if (!m_view.recordDirectory.isEmpty())
         return;
+#endif
+    // Recompute the sandbox path on each restore, including desktop view imports.
+#ifdef Q_OS_ANDROID
+    const auto documents = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+#else
     const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+#endif
     m_view.recordDirectory = QDir(documents.isEmpty() ? QDir::homePath() : documents)
         .filePath(QStringLiteral("SkyWalker"));
 }
@@ -607,6 +619,20 @@ QUrl AppController::recordFolder() const
     return QUrl::fromLocalFile(directory.exists() ? directory.absolutePath() : QDir::homePath());
 }
 
+QVariantList AppController::localRecordings() const
+{
+    QVariantList recordings;
+    const QDir root(m_view.recordDirectory);
+    const auto sessions = root.entryList({QStringLiteral("SL2_*")}, QDir::Dirs | QDir::NoSymLinks,
+                                         QDir::Name | QDir::Reversed);
+    for (const auto &name : sessions) {
+        const auto csv = root.filePath(name + QStringLiteral("/telemetry.csv"));
+        if (QFileInfo(csv).isFile())
+            recordings.append(QVariantMap{{"name", name}, {"url", QUrl::fromLocalFile(csv)}});
+    }
+    return recordings;
+}
+
 void AppController::chooseRecordFolder(const QUrl &folder)
 {
     const auto dir = filePath(folder);
@@ -671,7 +697,7 @@ void AppController::resetPlayback()
 void AppController::loadReplay(const QUrl &file)
 {
     const QString path = filePath(file);
-    if (path.isEmpty() || !QFileInfo(path).isFile()) {
+    if (path.isEmpty() || (file.isLocalFile() && !QFileInfo(path).isFile())) {
         announce(QStringLiteral("请选择可读取的本地 CSV 文件"), true);
         return;
     }

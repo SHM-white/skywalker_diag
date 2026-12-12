@@ -6,6 +6,7 @@ import SkyWalker.Diag
 Item {
     id: page
     readonly property var params: Backend.parameters
+    readonly property bool compact: width < 780 || height < 455
     readonly property bool small: width < 960
 
     Panel {
@@ -26,6 +27,7 @@ Item {
         spacing: 13
         Panel {
             Layout.fillWidth: true
+            visible: !page.compact
             Layout.preferredHeight: 92
             RowLayout {
                 anchors.fill: parent
@@ -79,16 +81,18 @@ Item {
                 spacing: 0
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.leftMargin: 17
-                    Layout.rightMargin: 17
+                    Layout.leftMargin: page.compact ? 8 : 17
+                    Layout.rightMargin: page.compact ? 8 : 17
                     Layout.preferredHeight: 64
                     Label {
+                        visible: !page.compact
                         text: "运行参数"
                         color: Theme.text
                         font.pixelSize: 16
                         font.weight: Font.DemiBold
                     }
                     Label {
+                        visible: !page.compact
                         text: page.params.dirtyCount ? "待写入 " + page.params.dirtyCount + " 项" : ""
                         color: Theme.amber
                         font.pixelSize: 12
@@ -106,6 +110,7 @@ Item {
                         onClicked: page.params.revert()
                     }
                     ActionButton {
+                        visible: !page.compact
                         text: "保存到设备"
                         enabled: false
                     }
@@ -118,6 +123,7 @@ Item {
                 }
                 Rectangle {
                     Layout.fillWidth: true
+                    visible: !page.compact
                     Layout.preferredHeight: 36
                     color: Theme.raised
                     RowLayout {
@@ -159,7 +165,7 @@ Item {
                         readonly property bool mode: keyName === "diag.mode" && valueType === "u32"
                         readonly property bool editEnabled: writable && !Backend.paramsBusy
                         width: parameters.width
-                        height: 84
+                        height: page.compact ? 170 : 84
                         color: modified ? "#1b2c35" : "transparent"
                         Rectangle { width: parent.width; height: 1; anchors.bottom: parent.bottom; color: Theme.line }
                         Rectangle {
@@ -168,11 +174,15 @@ Item {
                             height: parent.height - 1
                             color: entry.inputProblem ? Theme.red : Theme.amber
                         }
-                        RowLayout {
+                        GridLayout {
+                            columns: page.compact ? 2 : 6
                             anchors.fill: parent
-                            anchors.leftMargin: 18
-                            anchors.rightMargin: 24
-                            spacing: 12
+                            anchors.leftMargin: page.compact ? 12 : 18
+                            anchors.rightMargin: page.compact ? 12 : 24
+                            anchors.topMargin: page.compact ? 8 : 0
+                            anchors.bottomMargin: anchors.topMargin
+                            columnSpacing: 12
+                            rowSpacing: 6
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
@@ -191,6 +201,8 @@ Item {
                                     ToolTip.text: entry.keyName
                                 }
                                 Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideMiddle
                                     text: "#" + entry.paramIndex + "   " + entry.stableId
                                     color: Theme.subtle
                                     font.pixelSize: 12
@@ -198,14 +210,15 @@ Item {
                                 }
                             }
                             Text {
-                                Layout.preferredWidth: 50
+                                Layout.preferredWidth: page.compact ? 105 : 50
                                 text: entry.valueType
                                 color: Theme.blue
                                 font.family: Theme.mono
                                 font.pixelSize: 13
                             }
                             ColumnLayout {
-                                Layout.preferredWidth: page.small ? 104 : 170
+                                Layout.fillWidth: page.compact
+                                Layout.preferredWidth: page.compact ? 1 : page.small ? 104 : 170
                                 spacing: 5
                                 Label {
                                     Layout.fillWidth: true
@@ -223,16 +236,17 @@ Item {
                                 }
                             }
                             Text {
-                                Layout.preferredWidth: page.small ? 82 : 118
-                                text: entry.currentText
+                                Layout.preferredWidth: page.compact ? 105 : page.small ? 82 : 118
+                                text: (page.compact ? "当前 " : "") + entry.currentText
                                 color: Theme.text
                                 font.family: Theme.mono
                                 font.pixelSize: 15
                                 elide: Text.ElideRight
                             }
                             Item {
-                                Layout.preferredWidth: page.small ? 140 : 185
-                                Layout.preferredHeight: 38
+                                Layout.fillWidth: page.compact
+                                Layout.preferredWidth: page.compact ? 1 : page.small ? 140 : 185
+                                Layout.preferredHeight: page.compact ? 44 : 38
                                 enabled: entry.editEnabled
                                 Choice {
                                     anchors.fill: parent
@@ -263,7 +277,7 @@ Item {
                                 }
                             }
                             ActionButton {
-                                Layout.preferredWidth: 81
+                                Layout.preferredWidth: page.compact ? 105 : 81
                                 compact: true
                                 flat: true
                                 text: "填入默认"
@@ -283,7 +297,7 @@ Item {
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.margins: 16
+                    Layout.margins: page.compact ? 8 : 16
                     spacing: 7
                     Label {
                         Layout.fillWidth: true
@@ -301,6 +315,7 @@ Item {
                     }
                     Label {
                         Layout.fillWidth: true
+                        visible: page.height > 450
                         text: "写入只修改运行时参数。设备不支持 SAVE / LOAD，重启后修改可能丢失。"
                         font.pixelSize: 12
                         color: Theme.subtle

@@ -9,9 +9,9 @@ Popup {
     anchors.centerIn: parent
     modal: true
     focus: true
-    width: 402
-    height: fields.implicitHeight + 44
-    padding: 22
+    width: Math.min(402, parent.width - 16)
+    height: Math.min(parent.height - 16, fields.implicitHeight + padding * 2)
+    padding: width < 390 ? 12 : 22
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Panel { border.color: "#385066" }
 
@@ -50,88 +50,94 @@ Popup {
         close()
     }
 
-    contentItem: ColumnLayout {
-        id: fields
-        spacing: 14
-        Label { text: "曲线设置"; color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
-        Label {
-            Layout.fillWidth: true
-            text: editor.channel + (editor.unit ? "  ·  " + editor.unit : "")
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            font.family: Theme.mono
-            color: Theme.muted
-        }
-        RowLayout {
-            Label { text: "线条颜色"; color: Theme.muted }
-            Item { Layout.fillWidth: true }
-            Rectangle {
-                width: 28
-                height: 5
-                radius: 2
-                color: editor.colorValid ? colorCode.text : Theme.line
-            }
-            Field {
-                id: colorCode
-                maximumLength: 7
-                invalid: !editor.colorValid
+    contentItem: ScrollView {
+        id: scroll
+        clip: true
+        contentWidth: availableWidth
+        ColumnLayout {
+            id: fields
+            width: scroll.availableWidth
+            spacing: 14
+            Label { text: "曲线设置"; color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
+            Label {
+                Layout.fillWidth: true
+                text: editor.channel + (editor.unit ? "  ·  " + editor.unit : "")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
                 font.family: Theme.mono
-                Layout.preferredWidth: 106
-                Accessible.name: "十六进制颜色"
+                color: Theme.muted
             }
-        }
-        GridLayout {
-            Layout.fillWidth: true
-            columns: 8
-            rowSpacing: 7
-            columnSpacing: 7
-            Repeater {
-                model: Theme.swatches
-                delegate: Button {
-                    id: swatch
-                    required property string modelData
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 29
-                    Layout.preferredWidth: 1
-                    Accessible.name: "选择颜色 " + modelData
-                    background: Rectangle {
-                        color: swatch.modelData
-                        radius: 5
-                        border.width: swatch.visualFocus || swatch.modelData === colorCode.text.toLowerCase() ? 3 : 0
-                        border.color: Theme.text
-                    }
-                    onClicked: colorCode.text = modelData
+            RowLayout {
+                Label { text: "线条颜色"; color: Theme.muted }
+                Item { Layout.fillWidth: true }
+                Rectangle {
+                    width: 28
+                    height: 5
+                    radius: 2
+                    color: editor.colorValid ? colorCode.text : Theme.line
+                }
+                Field {
+                    id: colorCode
+                    maximumLength: 7
+                    invalid: !editor.colorValid
+                    font.family: Theme.mono
+                    Layout.preferredWidth: 106
+                    Accessible.name: "十六进制颜色"
                 }
             }
-        }
-        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
-        CheckBox {
-            id: automatic
-            text: "根据可见数据自动缩放"
-            leftPadding: 0
-        }
-        RowLayout {
-            enabled: !automatic.checked
-            Layout.fillWidth: true
-            spacing: 9
-            Label { text: "下限"; color: Theme.muted }
-            Field { id: low; Layout.fillWidth: true; Layout.preferredWidth: 1; Accessible.name: "纵轴下限" }
-            Label { text: "上限"; color: Theme.muted }
-            Field { id: high; Layout.fillWidth: true; Layout.preferredWidth: 1; Accessible.name: "纵轴上限" }
-        }
-        Label {
-            visible: !!editor.problem
-            Layout.fillWidth: true
-            text: editor.problem
-            color: Theme.red
-            wrapMode: Text.Wrap
-            font.pixelSize: 12
-        }
-        RowLayout {
-            Layout.topMargin: 6
-            Item { Layout.fillWidth: true }
-            ActionButton { text: "取消"; onClicked: editor.close() }
-            ActionButton { text: "应用设置"; primary: true; onClicked: editor.apply() }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 8
+                rowSpacing: 7
+                columnSpacing: 7
+                Repeater {
+                    model: Theme.swatches
+                    delegate: Button {
+                        id: swatch
+                        required property string modelData
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 29
+                        Layout.preferredWidth: 1
+                        Accessible.name: "选择颜色 " + modelData
+                        background: Rectangle {
+                            color: swatch.modelData
+                            radius: 5
+                            border.width: swatch.visualFocus || swatch.modelData === colorCode.text.toLowerCase() ? 3 : 0
+                            border.color: Theme.text
+                        }
+                        onClicked: colorCode.text = modelData
+                    }
+                }
+            }
+            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
+            CheckBox {
+                id: automatic
+                text: "根据可见数据自动缩放"
+                leftPadding: 0
+            }
+            RowLayout {
+                enabled: !automatic.checked
+                Layout.fillWidth: true
+                spacing: 9
+                Label { text: "下限"; color: Theme.muted }
+                Field { id: low; Layout.fillWidth: true; Layout.preferredWidth: 1; Accessible.name: "纵轴下限" }
+                Label { text: "上限"; color: Theme.muted }
+                Field { id: high; Layout.fillWidth: true; Layout.preferredWidth: 1; Accessible.name: "纵轴上限" }
+            }
+            Label {
+                visible: !!editor.problem
+                Layout.fillWidth: true
+                text: editor.problem
+                color: Theme.red
+                wrapMode: Text.Wrap
+                font.pixelSize: 12
+            }
+            RowLayout {
+                Layout.topMargin: 6
+                Item { Layout.fillWidth: true }
+                ActionButton { text: "取消"; onClicked: editor.close() }
+                ActionButton { text: "应用设置"; primary: true; onClicked: editor.apply() }
+            }
         }
     }
 }

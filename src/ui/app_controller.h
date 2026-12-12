@@ -94,6 +94,7 @@ public:
     Q_INVOKABLE void exampleView();
 
     Q_INVOKABLE QUrl recordFolder() const;
+    Q_INVOKABLE QVariantList localRecordings() const;
     Q_INVOKABLE void chooseRecordFolder(const QUrl &folder);
     Q_INVOKABLE void startRecording(int minutes, int mebibytes);
     Q_INVOKABLE void stopRecording();

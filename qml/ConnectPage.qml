@@ -13,20 +13,24 @@ Flickable {
     readonly property bool mock: Backend.view.mock
     readonly property bool busy: Backend.connectedOrTrying
     readonly property bool small: width < 980
-    readonly property int pad: small ? 16 : 22
+    readonly property bool stacked: width < 740
+    readonly property int pad: stacked ? 12 : small ? 16 : 22
 
     ColumnLayout {
         id: body
         width: page.width
         height: page.contentHeight
         spacing: 14
-        RowLayout {
+        GridLayout {
+            columns: page.stacked ? 1 : 2
             Layout.fillWidth: true
-            Layout.preferredHeight: 348
-            Layout.minimumHeight: 348
-            spacing: 14
+            Layout.preferredHeight: page.stacked ? 710 : 348
+            Layout.minimumHeight: Layout.preferredHeight
+            rowSpacing: 14
+            columnSpacing: 14
             Panel {
-                Layout.preferredWidth: Math.max(352, page.width * 0.42)
+                Layout.fillWidth: page.stacked
+                Layout.preferredWidth: page.stacked ? 1 : Math.max(352, page.width * 0.42)
                 Layout.fillHeight: true
                 ColumnLayout {
                     anchors.fill: parent
@@ -45,6 +49,7 @@ Flickable {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
+                        visible: Backend.serialAvailable
                         ActionButton {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
@@ -242,14 +247,17 @@ Flickable {
             }
         }
 
-        RowLayout {
+        GridLayout {
+            columns: page.stacked ? 1 : 2
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 265
-            Layout.preferredHeight: 290
-            spacing: 14
+            Layout.minimumHeight: page.stacked ? 594 : 265
+            Layout.preferredHeight: page.stacked ? 594 : 290
+            rowSpacing: 14
+            columnSpacing: 14
             Panel {
-                Layout.preferredWidth: Math.max(352, page.width * 0.42)
+                Layout.fillWidth: page.stacked
+                Layout.preferredWidth: page.stacked ? 1 : Math.max(352, page.width * 0.42)
                 Layout.fillHeight: true
                 ColumnLayout {
                     anchors.fill: parent

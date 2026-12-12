@@ -10,8 +10,8 @@ Button {
     property string hint: ""
 
     implicitWidth: Math.max(48, label.implicitWidth + leftPadding + rightPadding)
-    implicitHeight: compact ? 30 : 36
-    leftPadding: compact ? 10 : 15
+    implicitHeight: Theme.mobile ? 44 : compact ? 30 : 36
+    leftPadding: Theme.mobile ? 9 : compact ? 10 : 15
     rightPadding: leftPadding
     topPadding: 4
     bottomPadding: 4
