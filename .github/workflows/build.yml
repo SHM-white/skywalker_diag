@@ -19,9 +19,6 @@ jobs:
           - platform: Linux x64
             runner: ubuntu-24.04
             qt_arch: linux_gcc_64
-          - platform: Windows x64
-            runner: windows-2022
-            qt_arch: win64_msvc2022_64
           - platform: macOS arm64
             runner: macos-15
             qt_arch: clang_64
@@ -38,32 +35,16 @@ jobs:
           modules: qtserialport
           cache: true
 
-      - name: Configure Linux and macOS
-        if: runner.os != 'Windows'
+      - name: Configure
         run: >-
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           "-DCMAKE_PREFIX_PATH=$QT_ROOT_DIR"
 
-      - name: Configure Windows
-        if: runner.os == 'Windows'
-        run: >-
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
-
       - name: Build
         run: cmake --build build --config Release --parallel 2
 
-      - name: Install Windows runtime files
-        if: runner.os == 'Windows'
-        run: cmake --install build --config Release --prefix dist
-
-      - name: Upload Windows package
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v7
-        with:
-          name: skywalker-diag-windows-x64
-          path: dist/
-          if-no-files-found: error
+  windows:
+    uses: ./.github/workflows/build-windows.yml
 
   android:
     name: Android arm64-v8a Release
@@ -85,7 +66,9 @@ jobs:
           cache: true
 
       - name: Install Android SDK and NDK
-        run: sdkmanager "platforms;android-35" "ndk;$ANDROID_NDK_VERSION"
+        run: >-
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "platforms;android-35" "ndk;$ANDROID_NDK_VERSION"
 
       - name: Configure
         run: >-

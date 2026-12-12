@@ -244,20 +244,9 @@ void Client::eventData(const Frame &frame)
     for (auto &s : samples) {
         s.elapsedUs = elapsed;
         s.hostUs = m_hostStartUs + elapsed;
-        if (!s.valid) {
+        if (!s.valid)
             ++m_stats.invalid;
-            continue;
-        }
-        auto it = m_sequences.find(s.index);
-        if (it == m_sequences.end()) {
-            m_sequences.insert(s.index, s.sequence);
-        } else {
-            const quint32 step = s.sequence - it.value();
-            if (step && step < 0x80000000u) {
-                m_stats.gaps += step - 1u;
-                it.value() = s.sequence;
-            }
-        }
+        m_sequences.insert(s.index, s.sequence);
     }
     if (!samples.isEmpty())
         emit samplesReceived(samples);
@@ -552,6 +541,14 @@ void Client::setRates(const Rates &target)
             uncertainRates(QStringLiteral("取消订阅失败 · ") + reply.error);
             return;
         }
+        Reader r(reply.body);
+        const auto hash = r.u32();
+        const auto count = r.u8();
+        const auto rate = r.u16();
+        if (!r.done() || hash != m_catalogHash || count != kept.size() || rate != sumRates(kept)) {
+            uncertainRates(QStringLiteral("取消订阅回执与请求不一致"));
+            return;
+        }
         updateRates(kept);
         if (target.isEmpty())
             finishRates(true, QStringLiteral("已取消全部订阅"));
@@ -698,6 +695,21 @@ void Client::writeParameters(const Values &values)
             if (r.done() && result)
                 reason += QStringLiteral(" · 状态 %1").arg(result);
             finishParameters(false, QStringLiteral("写入未确认 · ") + reason);
+            return;
+        }
+        for (const auto &item : values) {
+            if (item.value == 3 || m_parameters.value(item.index).name != QStringLiteral("diag.mode"))
+                continue;
+            QString mode = QString::number(item.value);
+            if (item.value == 0)
+                mode = QStringLiteral("vofa");
+            else if (item.value == 1)
+                mode = QStringLiteral("log");
+            else if (item.value == 2)
+                mode = QStringLiteral("off");
+            const auto message = QStringLiteral("已切换到 %1，SirinLink 会话结束").arg(mode);
+            emit notice(message, false);
+            emit sessionEnded(message);
             return;
         }
         m_readBuffer.clear();

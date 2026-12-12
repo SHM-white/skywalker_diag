@@ -2,7 +2,7 @@
 
 桌面优先的 Qt 6 / QML 上位机。支持内置模拟设备和桌面串口、变量订阅与滚动曲线、运行参数读写、三文件录制、CSV 时间轴回放和本地视图配置。
 
-**交付状态**　本工程已在 Debian 13（WSL2）用 Qt 6.8.2 编译并启动界面。16 路 × 100 Hz 是设计目标，实际性能和设备兼容性有待在目标机器上确认。
+**交付状态**　本工程已在 Debian 13（WSL2）用 Qt 6.8.2 编译并启动界面，并用 Qt 6.8.3 和 MinGW-w64 交叉编译出 Windows x64 版本。Windows 启动及串口联调待在目标机器上验证。16 路 × 100 Hz 是设计目标，实际性能和设备兼容性有待确认。
 
 ## 1. 模块和线程
 
@@ -63,6 +63,27 @@ cmake --build build-mingw --parallel
 .\build-mingw\skywalker_diag.exe
 ```
 
+### 从 Linux 交叉编译 Windows x64
+
+以下示例使用 Debian 的 `g++-mingw-w64-x86-64-posix`，并需要同版本的 Linux Qt 主机工具及 Windows MinGW Qt 套件。Windows 套件需包含 Qt Serial Port。
+
+```sh
+QT_ROOT="$HOME/Qt/6.8.3"
+cmake -S . -B build-windows-cross -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_SYSTEM_NAME=Windows \
+  -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix \
+  -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
+  -DCMAKE_PREFIX_PATH="$QT_ROOT/mingw_64" \
+  -DCMAKE_FIND_ROOT_PATH="$QT_ROOT/mingw_64;/usr/x86_64-w64-mingw32" \
+  -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+  -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
+  -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY \
+  -DQT_HOST_PATH="$QT_ROOT/gcc_64"
+cmake --build build-windows-cross --parallel
+```
+
+产物为 `build-windows-cross/skywalker_diag.exe`。运行时需要匹配的 Qt DLL、QML 模块、Windows 平台插件与 MinGW 运行库。已打包的版本解压后可直接从 `bin/skywalker_diag.exe` 启动。
+
 ### Linux
 
 ```sh
@@ -91,6 +112,8 @@ open build-macos/skywalker_diag.app
 
 [构建工作流](.github/workflows/build.yml)使用 Qt 6.8.3，在推送、拉取请求和手动触发时编译 Linux x64、Windows x64、macOS arm64、Android arm64-v8a 和 iOS arm64。Windows 构建成功后，可从运行页面的 Artifacts 下载 `skywalker-diag-windows-x64`，解压并运行 `bin/skywalker_diag.exe`。Android 编译原生应用目标，iOS 编译未签名的设备版。
 
+将工作流合入默认分支后，在 GitHub 打开 **Actions → Publish release → Run workflow**，选择要发布的分支并填写标签（例如 `v2.0.0`）。[发布工作流](.github/workflows/release.yml)优先复用同一提交在 CI 中生成的最新有效 Windows x64 产物。没有可复用的产物时，它会调用同一套 Windows 构建，并使用该分支可访问的 Qt SDK 缓存。应用包准备完成后，工作流会发布 Release、生成说明并附上 ZIP。已存在的标签必须指向本次构建的提交。
+
 ## 4. 无硬件演示
 
 1. 打开 **设备连接**，选 **内置模拟设备**，点 **连接模拟设备**。主机会发送 HELLO，读取变量目录、序列号、参数和配置状态。首次启动使用示例视图，默认选择前 8 路，每路 100 Hz。
@@ -108,7 +131,7 @@ open build-macos/skywalker_diag.app
 设备端需要已启用任务书约定的 UART7 SirinLink V2 双向诊断服务。若固件仍以 VOFA、日志或关闭模式工作，主机无法通过 HELLO 自动切换到 SirinLink。工作区内的固件和第三方参考项目都不是本工程的构建依赖。
 
 1. 将设备诊断端口接入桌面系统。Windows 常见端口名为 `COM3`，Linux 常见为 `ttyUSB0`、`ttyACM0`，macOS 常见为 `cu.usbserial-…`。以系统实际枚举为准。
-2. 在 **设备连接** 选择 **桌面串口**，点 **刷新**，选择端口和与固件一致的 115200 或 921600。串口固定为 8 个数据位、无校验、1 个停止位、无硬件或软件流控。
+2. 在 **设备连接** 选择 **桌面串口**，点 **刷新**，选择端口和与固件一致的 921600（默认）或 115200（降级）。串口固定为 8 个数据位、无校验、1 个停止位、无硬件或软件流控。
 3. 点 **连接串口**。握手完成后检查协议版本、caps、序列号和目录哈希。设备尚未实现 IDENTITY、STABLE_IDS 等可选展示数据时，查看会话记录中的返回状态。
 4. 在 **实时变量** 设定订阅。目标频率须为 5 Hz 的倍数，范围为 5 至 min(1000, max_hz)，所有通道合计最多 8000 标量/秒。橙色表示待应用的差异，生效列显示设备已确认的频率。
 5. **取消全部订阅** 发送 CANCEL_ALL_V2。**清空** 只清空选择，需要再点 **应用订阅**。主动断开会关闭串口并停止重连，如需先清除设备订阅，请在断开前取消全部订阅。
@@ -121,9 +144,9 @@ open build-macos/skywalker_diag.app
 
 | 订阅示例 | 仅样本项所需带宽 | 接入建议 |
 | --- | ---: | --- |
-| 8 路四字节值，各 100 Hz | 160 kbit/s | 115200 无法承载，建议 921600 |
+| 8 路四字节值，各 100 Hz | 160 kbit/s | 默认 921600 可承载；115200 不可用 |
 | 16 路四字节值，各 100 Hz | 320 kbit/s | 建议 921600，并保留分包和响应余量 |
-| 4 路四字节值，各 50 Hz | 40 kbit/s | 可作为 115200 的起始设置，仍需考虑设备分包 |
+| 4 路四字节值，各 50 Hz | 40 kbit/s | 115200 降级时的上限附近，建议只用于兼容抽测 |
 
 表中数字是按格式推算的理论值。界面还按每包最多 16 项估算理想打包开销。实际带宽与分组、控制响应和串口调度有关。协议的 8000 标量/秒限制不能替代串口带宽预算。界面提示不会自动降低频率。
 

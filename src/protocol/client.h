@@ -34,6 +34,7 @@ public:
 signals:
     void transmit(const QByteArray &bytes);
     void linkFailure(const QString &message);
+    void sessionEnded(const QString &message);
     void notice(const QString &message, bool error);
     void helloReady(const sl::HelloInfo &info);
     void identityReady(const sl::Identity &identity);

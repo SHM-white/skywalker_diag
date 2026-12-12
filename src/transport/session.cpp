@@ -23,6 +23,7 @@ Session::Session(Recorder *recorder, QObject *parent)
     });
     connect(m_flush, &QTimer::timeout, this, &Session::flush);
     connect(m_client, &sl::Client::linkFailure, this, &Session::scheduleFailure);
+    connect(m_client, &sl::Client::sessionEnded, this, &Session::disconnectDevice);
     connect(m_client, &sl::Client::transmit, this, [this](const QByteArray &wire) {
         if (!m_transport || !m_transport->write(wire))
             scheduleFailure(QStringLiteral("传输写入失败"));
@@ -146,8 +147,19 @@ void Session::open()
         failure(error);
         return;
     }
-    m_flush->start();
-    m_client->start();
+    const auto startClient = [this, epoch = m_epoch] {
+        if (m_wanted && epoch == m_epoch) {
+            m_flush->start();
+            m_client->start();
+        }
+    };
+    if (m_mock) {
+        startClient();
+    } else if (!m_transport->write(QByteArrayLiteral("mode=sirinlink\n"))) {
+        failure(QStringLiteral("SirinLink 引导命令发送失败"));
+    } else {
+        QTimer::singleShot(50, Qt::PreciseTimer, this, startClient);
+    }
 }
 
 void Session::scheduleFailure(const QString &reason)

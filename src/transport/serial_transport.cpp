@@ -33,7 +33,7 @@ bool SerialTransport::open(QString &error)
 {
     close();
     if (m_name.trimmed().isEmpty() || (m_baud != 115200 && m_baud != 921600)) {
-        error = QStringLiteral("请选择串口以及 115200 或 921600 波特率");
+        error = QStringLiteral("请选择串口以及 921600 或 115200 波特率");
         return false;
     }
     m_port->setPortName(m_name);

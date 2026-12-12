@@ -1,0 +1,99 @@
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Git tag to publish, for example v2.0.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      cached_run: ${{ steps.cache.outputs.run_id }}
+    steps:
+      - name: Validate tag
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: git check-ref-format "refs/tags/$RELEASE_TAG"
+
+      - name: Find the latest Windows package for this commit
+        id: cache
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_ids=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs" \
+            -f "head_sha=$GITHUB_SHA" -f status=completed \
+            --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | .id')
+          while read -r run_id; do
+            [[ -n "$run_id" ]] || continue
+            artifact_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" \
+              -f name=skywalker-diag-windows-x64 --jq '.artifacts[] | select(.expired == false) | .id')
+            if [[ -n "$artifact_id" ]]; then
+              printf 'run_id=%s\n' "$run_id" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done <<< "$run_ids"
+
+  build_windows:
+    needs: prepare
+    if: needs.prepare.outputs.cached_run == ''
+    uses: ./.github/workflows/build-windows.yml
+
+  publish:
+    needs: [prepare, build_windows]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' &&
+        (needs.build_windows.result == 'success' ||
+          (needs.build_windows.result == 'skipped' && needs.prepare.outputs.cached_run != '')) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download Windows package
+        uses: actions/download-artifact@v8
+        with:
+          name: skywalker-diag-windows-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.prepare.outputs.cached_run || github.run_id }}
+          path: ${{ runner.temp }}/windows-package
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          tag_ref="refs/tags/$RELEASE_TAG"
+          if git show-ref --verify --quiet "$tag_ref"; then
+            tag_commit=$(git rev-parse "$tag_ref^{commit}")
+            if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              printf 'Tag %s points to %s, while the package was built from %s.\n' "$RELEASE_TAG" "$tag_commit" "$GITHUB_SHA" >&2
+              exit 1
+            fi
+          fi
+          release_asset="$RUNNER_TEMP/skywalker-diag-windows-x64.zip"
+          (
+            cd "$RUNNER_TEMP/windows-package"
+            test -s bin/skywalker_diag.exe
+            zip -qr "$release_asset" .
+          )
+          gh release create --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes -- \
+            "$RELEASE_TAG" "$release_asset"

@@ -45,7 +45,7 @@ private:
     QTimer *m_retry;
     QTimer *m_flush;
     QString m_port;
-    int m_baud = 115200;
+    int m_baud = 921600;
     bool m_mock = true;
     bool m_wanted = false;
     int m_reconnects = 0;

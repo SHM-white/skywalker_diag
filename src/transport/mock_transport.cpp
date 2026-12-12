@@ -11,6 +11,7 @@ using namespace sl;
 namespace {
 constexpr quint32 Layout = 0x534c3202u;
 constexpr quint32 Application = 0x534b5932u;
+constexpr quint16 DiagModeIndex = 0;
 constexpr double Tau = 6.2831853071795864769;
 
 QByteArray responseWire(const Frame &request, Status status, const QByteArray &body = {},
@@ -34,14 +35,14 @@ MockTransport::MockTransport(QObject *parent)
         m_channels.append(Channel{quint16(m_channels.size()), type, maxHz, 0, 2,
                                   QString::fromLatin1(name), QString::fromLatin1(unit)});
     };
-    add("gimbal.yaw", "rad", Type::Float, 1000);
+    add("gimbal.yaw_angle", "rad", Type::Float, 1000);
     add("gimbal.yaw_rate", "rad/s", Type::Float, 1000);
-    add("gimbal.pitch", "rad", Type::Float, 1000);
-    add("gimbal.joint", "rad", Type::Float, 1000);
-    add("bigyaw.rate", "rad/s", Type::Float, 1000);
+    add("gimbal.pitch_angle", "rad", Type::Float, 1000);
+    add("gimbal.joint_angle", "rad", Type::Float, 1000);
+    add("bigyaw.world_rate", "rad/s", Type::Float, 1000);
     add("carrier.heading", "rad", Type::Float, 500);
     add("imu.accel_norm", "m/s^2", Type::Float, 500);
-    add("link.rx_errors", "", Type::UInt, 100);
+    add("link.rx_errors", "-", Type::UInt, 50);
     add("imu.temperature", "degC", Type::Float, 200);
     add("supply.voltage", "V", Type::Float, 500);
     add("supply.current", "A", Type::Float, 500);
@@ -52,7 +53,7 @@ MockTransport::MockTransport(QObject *parent)
     add("demo.square", "", Type::Bool, 1000);
 
     m_parameters = {
-        {0, Type::UInt, true, QStringLiteral("diag.mode"), 3, 0, 3},
+        {DiagModeIndex, Type::UInt, true, QStringLiteral("diag.mode"), 0, 0, 3},
         {1, Type::UInt, true, QStringLiteral("diag.period_ms"), 20, 5, 1000}
     };
 }
@@ -294,7 +295,7 @@ Status MockTransport::changeConfig(Reader &r, Writer &out)
     if (!r.ok() || !count)
         return result(Status::BadLength);
     if (hash != m_layoutHash)
-        return result(Status::Conflict);
+        return Status::InvalidArgument;
     auto next = m_values;
     QSet<quint16> changed;
     for (quint8 i = 0; i < count; ++i) {
@@ -317,6 +318,11 @@ Status MockTransport::changeConfig(Reader &r, Writer &out)
         return result(Status::BadLength);
     m_values.swap(next);
     ++m_generation;
+    if (changed.contains(DiagModeIndex) && m_values.at(DiagModeIndex) != 3) {
+        m_timer->stop();
+        for (auto &c : m_channels)
+            c.currentHz = 0;
+    }
     return result(Status::Ok);
 }
 
@@ -333,7 +339,7 @@ Status MockTransport::telemetry(const Frame &f, Writer &out, quint8 &flags)
     if (!r.ok())
         return Status::BadLength;
     if (hash != m_catalogHash)
-        return Status::Conflict;
+        return Status::InvalidArgument;
 
     auto next = m_channels;
     if (f.message == Telemetry::CancelAll) {
@@ -383,8 +389,7 @@ Status MockTransport::telemetry(const Frame &f, Writer &out, quint8 &flags)
         m_timer->start();
     else if (!active)
         m_timer->stop();
-    if (f.message == Telemetry::Subscribe)
-        out.u32(m_catalogHash).u8(quint8(active)).u16(quint16(total));
+    out.u32(m_catalogHash).u8(quint8(active)).u16(quint16(total));
     return Status::Ok;
 }
 

@@ -1,0 +1,43 @@
+name: Build Windows
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Windows x64 Release
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          modules: qtserialport
+          cache: true
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Install Windows runtime files
+        run: cmake --install build --config Release --prefix "$env:GITHUB_WORKSPACE/dist"
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v7
+        with:
+          name: skywalker-diag-windows-x64
+          path: dist/
+          if-no-files-found: error
+          overwrite: true

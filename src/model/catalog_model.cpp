@@ -253,8 +253,7 @@ void CatalogModel::append(const sl::Samples &samples)
         auto &t = m_rows[size_t(row)];
         if (!t.active || s.type != t.channel.type)
             continue;
-        const bool gap = !s.valid || !t.present || !t.latest.valid
-            || quint32(s.sequence - t.latest.sequence) != 1u;
+        const bool gap = !s.valid || !t.present || !t.latest.valid;
         t.history.append({s.elapsedUs, s.valid ? s.value : std::numeric_limits<double>::quiet_NaN(), gap});
         t.latest = s;
         t.present = true;
