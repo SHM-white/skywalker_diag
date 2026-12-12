@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="SkyWalkerTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0a121d</item>
+        <item name="android:statusBarColor">#0a121d</item>
+        <item name="android:navigationBarColor">#0e1926</item>
+        <!-- Qt 6.8 ApplicationWindow does not inset controls for Android 15 system bars. -->
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

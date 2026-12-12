@@ -24,12 +24,13 @@ Flickable {
         GridLayout {
             columns: page.stacked ? 1 : 2
             Layout.fillWidth: true
-            Layout.preferredHeight: page.stacked ? 710 : 348
+            Layout.preferredHeight: !page.stacked ? 348 : Backend.serialAvailable ? 710 : 608
             Layout.minimumHeight: Layout.preferredHeight
             rowSpacing: 14
             columnSpacing: 14
             Panel {
                 Layout.fillWidth: page.stacked
+                Layout.preferredHeight: Backend.serialAvailable ? 348 : 274
                 Layout.preferredWidth: page.stacked ? 1 : Math.max(352, page.width * 0.42)
                 Layout.fillHeight: true
                 ColumnLayout {
@@ -180,6 +181,7 @@ Flickable {
 
             Panel {
                 Layout.fillWidth: true
+                Layout.preferredHeight: 320
                 Layout.fillHeight: true
                 ColumnLayout {
                     anchors.fill: parent
