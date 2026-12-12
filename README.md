@@ -1,0 +1,157 @@
+# SkyWalker 诊断台 · SirinLink V2
+
+桌面优先的 Qt 6 / QML 上位机。支持内置模拟设备和桌面串口、变量订阅与滚动曲线、运行参数读写、三文件录制、CSV 时间轴回放和本地视图配置。
+
+**交付状态**　本工程已在 Debian 13（WSL2）用 Qt 6.8.2 编译并启动界面。16 路 × 100 Hz 是设计目标，实际性能和设备兼容性有待在目标机器上确认。
+
+## 1. 模块和线程
+
+- `src/protocol/` 独立实现 COBS、CRC32、帧边界、消息类型和协议客户端，负责请求匹配、重试、目录分页和哈希校验。
+- `src/transport/` 包含 Transport 接口、桌面串口、内置模拟设备、CSV 回放与会话管理。模拟设备和串口共用相同的线帧收发路径。
+- `src/model/` 包含变量与参数模型、曲线环形缓冲、视图配置、CSV 格式和录制器。
+- `src/ui/` 和 `qml/` 分别提供 C++ 控制器及绘图项、中文页面及通用控件。QML 只处理显示与交互。
+- I/O 线程独占串口、模拟设备和客户端。串口使用异步通知与写入队列，收发路径不调用阻塞等待。应用退出时等待最后一批录制数据落盘。
+- 界面线程按批更新模型，绘图由 C++ [QQuickPaintedItem](https://doc.qt.io/qt-6.8/qquickpainteditem.html) 在 Qt Quick 同步绘制阶段完成。每个像素列按时间顺序保留首、末、最小和最大样本。
+- 录制和 CSV 回放各有独立线程。实时与回放使用不同的模型和曲线缓冲，可以同时工作。
+
+完整字段、状态码、分页、超时及文件约定见 [协议说明](docs/protocol.md)。示例配置见 [example_view.json](configs/example_view.json)。
+
+## 2. 开发环境
+
+| 项目 | 要求 |
+| --- | --- |
+| Qt | 推荐 Qt 6.8 LTS，最低 Qt 6.5。选用与目标编译器、架构匹配的桌面套件 |
+| Qt 模块 | Core、Gui、Qml、Quick、QuickControls2、QuickDialogs2、SerialPort，含对应开发文件和 QML 运行模块 |
+| QML 运行环境 | QtQuick、QtQuick.Controls 的 Basic 样式、QtQuick.Layouts、QtQuick.Dialogs |
+| 构建工具 | CMake 3.21 或更高、支持 C++17 的编译器。下文单配置示例使用 Ninja |
+| 桌面平台 | Windows、Linux、macOS。无需额外绘图库、Python、第三方协议库或固件源码 |
+
+使用 Qt 安装器时，在同一个桌面套件中安装 Qt Quick 和 Qt Serial Port。使用发行版包时也要安装 QML 导入模块和开发工具，并确认版本满足要求。界面使用系统字体，Linux 桌面应有可用的中文字体。
+
+项目用 [qt_add_qml_module](https://doc.qt.io/qt-6.8/qt-add-qml-module.html) 注册 `SkyWalker.Diag`，并通过 [QQmlApplicationEngine::loadFromModule](https://doc.qt.io/qt-6.8/qqmlapplicationengine.html#loadFromModule) 打开 Main。QML 与示例视图编入资源，无需从源码目录启动程序。
+
+## 3. 构建与启动
+
+请在本目录，也就是包含 `CMakeLists.txt` 的 `skywalker_diag/` 内执行。以下 Qt 路径只作示例，需替换为本机套件目录，其中应包含 `lib/cmake/Qt6/Qt6Config.cmake`。
+
+### Windows · MSVC 2022
+
+在安装了 C++ 桌面工具的开发者 PowerShell 中执行。示例采用 x64 和 Qt 的 `msvc2022_64` 套件。
+
+```powershell
+$QtRoot = "C:\Qt\6.8.3\msvc2022_64"
+cmake -S . -B build-msvc -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$QtRoot"
+cmake --build build-msvc --config Release --parallel
+$env:Path = "$QtRoot\bin;$env:Path"
+.\build-msvc\Release\skywalker_diag.exe
+```
+
+需要把程序和 Qt 运行依赖集中安装到单独目录时，可执行以下命令。安装阶段使用 Qt 的 [QML 应用部署脚本](https://doc.qt.io/qt-6.8/qt-generate-deploy-qml-app-script.html)。
+
+```powershell
+cmake --install build-msvc --config Release --prefix "$PWD\dist"
+.\dist\bin\skywalker_diag.exe
+```
+
+使用 MinGW 时，请把匹配的编译器与 Ninja 加入当前终端的 PATH，并改用独立的构建目录。
+
+```powershell
+$QtRoot = "C:\Qt\6.8.3\mingw_64"
+$env:Path = "$QtRoot\bin;$env:Path"
+cmake -S . -B build-mingw -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$QtRoot"
+cmake --build build-mingw --parallel
+.\build-mingw\skywalker_diag.exe
+```
+
+### Linux
+
+```sh
+QT_ROOT="$HOME/Qt/6.8.3/gcc_64"
+cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT"
+cmake --build build-linux --parallel
+./build-linux/skywalker_diag
+```
+
+使用系统安装且 CMake 可直接发现的 Qt 时，可以省略 `-DCMAKE_PREFIX_PATH`。运行机器需要 Qt 平台插件和相应的窗口系统依赖。可按本机环境使用 X11 或 Wayland。
+
+### macOS
+
+在可用的 Xcode 命令行工具和匹配架构的 Qt 桌面套件环境中执行。
+
+```sh
+QT_ROOT="$HOME/Qt/6.8.3/macos"
+cmake -S . -B build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT"
+cmake --build build-macos --parallel
+open build-macos/skywalker_diag.app
+```
+
+跨机器分发前需要根据目标平台处理运行依赖、签名和安装策略。切换编译器或 Qt 套件请使用不同的构建目录。
+
+### GitHub Actions
+
+[构建工作流](.github/workflows/build.yml)使用 Qt 6.8.3，在推送、拉取请求和手动触发时编译 Linux x64、Windows x64、macOS arm64、Android arm64-v8a 和 iOS arm64。Windows 构建成功后，可从运行页面的 Artifacts 下载 `skywalker-diag-windows-x64`，解压并运行 `bin/skywalker_diag.exe`。Android 编译原生应用目标，iOS 编译未签名的设备版。
+
+## 4. 无硬件演示
+
+1. 打开 **设备连接**，选 **内置模拟设备**，点 **连接模拟设备**。主机会发送 HELLO，读取变量目录、序列号、参数和配置状态。首次启动使用示例视图，默认选择前 8 路，每路 100 Hz。
+2. 点 **查看实时变量**。可点 **前 8 路** 或 **全选** 预填频率，再点 **应用订阅**。模拟器提供 16 个变量，包括 f32、i32、u32 和 bool。真机上的批量预设会遵守各变量的频率上限。
+3. 点击变量名旁的色块可设颜色和量程。下方数值卡片的色条负责显示或隐藏曲线。单击数值切换叠加模式左轴，双击可编辑外观。悬停曲线查看时间和数值。分轨模式可竖向滚动，时间窗为 2、5、10、20、30 或 60 秒。
+4. 在 **设备参数** 页面，把 `diag.period_ms` 从 20 改为 50，点 **写入修改**。模拟器先返回 ACCEPTED，再返回最终响应。上位机在成功后回读参数并刷新配置代数。**填入默认** 只改草稿，**重新读取** 会替换当前草稿。
+5. 在 **数据录制** 选择根目录，按需设置时长或大小上限，点 **开始录制**。可以切换页面继续观察数据。点 **停止录制** 后再点 **回放本次录制**。
+6. 在 **历史回放** 点击播放或暂停，拖动时间轴，选择 0.25 至 4 倍速度。也可以单独打开此前录制的 `telemetry.csv`。
+7. 用 **保存视图** 导出 JSON。下次启动会恢复本地上次视图，真实端口需要手动连接。使用 **载入示例视图** 可恢复内置演示配置。
+
+模拟设备在每次连接时新建目录哈希，LIST_V2 每页最多 6 项，SCHEMA 和 STABLE_IDS 每页 1 项。它把请求和响应拆成片段，有需要时把多帧事件合并交付。推荐的八个信号为 `gimbal.yaw`、`gimbal.yaw_rate`、`gimbal.pitch`、`gimbal.joint`、`bigyaw.rate`、`carrier.heading`、`imu.accel_norm` 和 `link.rx_errors`。其他通道提供温度、电压、电流、负载、时钟偏差、在线标志、噪声和方波。
+
+## 5. 真实设备接入
+
+设备端需要已启用任务书约定的 UART7 SirinLink V2 双向诊断服务。若固件仍以 VOFA、日志或关闭模式工作，主机无法通过 HELLO 自动切换到 SirinLink。工作区内的固件和第三方参考项目都不是本工程的构建依赖。
+
+1. 将设备诊断端口接入桌面系统。Windows 常见端口名为 `COM3`，Linux 常见为 `ttyUSB0`、`ttyACM0`，macOS 常见为 `cu.usbserial-…`。以系统实际枚举为准。
+2. 在 **设备连接** 选择 **桌面串口**，点 **刷新**，选择端口和与固件一致的 115200 或 921600。串口固定为 8 个数据位、无校验、1 个停止位、无硬件或软件流控。
+3. 点 **连接串口**。握手完成后检查协议版本、caps、序列号和目录哈希。设备尚未实现 IDENTITY、STABLE_IDS 等可选展示数据时，查看会话记录中的返回状态。
+4. 在 **实时变量** 设定订阅。目标频率须为 5 Hz 的倍数，范围为 5 至 min(1000, max_hz)，所有通道合计最多 8000 标量/秒。橙色表示待应用的差异，生效列显示设备已确认的频率。
+5. **取消全部订阅** 发送 CANCEL_ALL_V2。**清空** 只清空选择，需要再点 **应用订阅**。主动断开会关闭串口并停止重连，如需先清除设备订阅，请在断开前取消全部订阅。
+
+串口按 [QSerialPort](https://doc.qt.io/qt-6.8/qserialport.html) 独占方式打开。端口忙时先关闭其他占用该端口的串口终端。Linux 请检查设备节点的所属组和当前用户权限，部分发行版使用 `dialout` 组。修改组成员后可能需要重新登录。
+
+### 波特率与采样预算
+
+8N1 每个线字节消耗 10 位，115200 的理论上限是 11520 B/s，921600 为 92160 B/s。DATA_V2 的每项由 16 B 元信息和 1 B 或 4 B 值组成。另有每包 16 B 数据头、12 B 帧头、4 B CRC、COBS 开销与两个分隔符。
+
+| 订阅示例 | 仅样本项所需带宽 | 接入建议 |
+| --- | ---: | --- |
+| 8 路四字节值，各 100 Hz | 160 kbit/s | 115200 无法承载，建议 921600 |
+| 16 路四字节值，各 100 Hz | 320 kbit/s | 建议 921600，并保留分包和响应余量 |
+| 4 路四字节值，各 50 Hz | 40 kbit/s | 可作为 115200 的起始设置，仍需考虑设备分包 |
+
+表中数字是按格式推算的理论值。界面还按每包最多 16 项估算理想打包开销。实际带宽与分组、控制响应和串口调度有关。协议的 8000 标量/秒限制不能替代串口带宽预算。界面提示不会自动降低频率。
+
+### 连接和参数边界
+
+- 拔线、握手失败或目录哈希改变时自动重连。新会话重新 HELLO 和 LIST_V2，再用新哈希按名称订阅。待处理请求、旧曲线和最新值会清空。重连不会自动重发参数写入，也不会向旧录制追加内容。
+- `diag.mode` 为运行时诊断输出模式，0、1、2、3 分别表示 vofa、log、off、sirinlink。真实设备切离 3 后可能停止回应。`diag.period_ms` 为 5 至 1000 的 u32，遥测频率单独按订阅设置。
+- 写入前检查注册标志、类型和范围。设备端不支持 SAVE / LOAD，**保存到设备** 固定禁用。保存视图不会保存运行参数。
+- 本工程只覆盖 SYSTEM、CONFIG 与 TELEMETRY SOURCE V2。没有机器人运动控制、固件升级、身份认证或加密。移动平台构建分支保留模拟、回放和协议层，不提供 Android / iOS USB 串口。
+
+## 6. 录制、回放和时间
+
+根目录默认为系统文档目录下的 `SkyWalker`。录制时新建 `SL2_<UTC时间>_<随机后缀>/`，避免覆盖已有文件。
+
+| 文件 | 内容 |
+| --- | --- |
+| `telemetry.csv` | 每个标量一行，包含主机 UTC 时间、录制相对时间、设备采样时间、序号、索引、变量名、单位、类型、频率、有效位和值 |
+| `rx.bin` | 主机收到的原始字节流，包括响应、事件和可能的错误字节。仅接收方向，不附加额外记录头 |
+| `metadata.json` | 来源、端口、波特率、设备标识、目录、订阅历史、时间、文件大小、样本行数和停止原因 |
+
+回放使用 CSV 的 `elapsed_us`，数值卡片可查看设备 `sample_time_us` 和样本序号。`valid=0` 的值保留在线上记录中，界面显示无效并断开曲线。时间轴只重建至光标位置的数据。回放读取本程序的长表 CSV，原始二进制文件供后续分析。
+
+不设置上限时录制持续至手动停止、断线、写盘异常或退出。大小限制合计 CSV 和 BIN，不含元数据。上限按整批判断。磁盘写入队列积压达到保护上限时结束录制并给出提示。界面队列和录制队列独立，“显示丢点”只统计界面侧主动舍弃的样本。
+
+## 7. 本地视图和交付边界
+
+- 启动恢复文件是 Qt `AppConfigLocation` 下的 `last_view.json`。实际绝对路径显示在设备连接页底部。正常修改后延迟写入，退出时再保存一次。配置采用临时文件提交方式。
+- `connection` 保存模拟或串口选择、端口名和波特率。`layout` 保存普通窗口尺寸、最大化、当前页面、目录宽度及显隐、分轨和时间窗。`traces` 按变量名保存选中状态、频率、颜色、显隐及自动或手动量程。`recordDirectory` 保存录制根目录。
+- 视图中的选中状态反映界面目标，包含尚未应用的勾选。连接成功后按该目标恢复，频率不符合新目录限制时提示修正。在线载入视图会直接更新外观，订阅修改需点 **应用订阅**，连接设置下次连接时生效。
+- 若上次配置损坏，应用回退到示例视图并暂停自动保存，以保留原文件。手动导入有效配置或导出视图后恢复自动保存。
+- 项目采用 UTF-8。协议算法独立实现。串口联调、长时间采集、断线重连和渲染流畅度仍待验证。

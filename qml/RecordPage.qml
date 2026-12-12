@@ -1,0 +1,272 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs as Dialogs
+import SkyWalker.Diag
+
+Flickable {
+    id: page
+    readonly property var status: Backend.recording
+    readonly property bool idle: status.state === "idle"
+    readonly property bool recording: status.state === "recording"
+    readonly property bool small: width < 960
+    readonly property int pad: small ? 17 : 23
+    clip: true
+    contentWidth: width
+    contentHeight: Math.max(height, body.implicitHeight)
+    boundsBehavior: Flickable.StopAtBounds
+    ScrollBar.vertical: ScrollBar {}
+
+    Dialogs.FolderDialog {
+        id: folder
+        title: "选择录制目录"
+        acceptLabel: "选择"
+        rejectLabel: "取消"
+        onAccepted: Backend.chooseRecordFolder(selectedFolder)
+    }
+
+    ColumnLayout {
+        id: body
+        width: page.width
+        height: page.contentHeight
+        spacing: 14
+
+        Panel {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 165
+            Layout.minimumHeight: 165
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: page.pad
+                spacing: 17
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 9
+                    Rectangle {
+                        width: 10
+                        height: 10
+                        radius: 5
+                        color: !page.idle ? Theme.red : page.status.error ? Theme.amber : Theme.subtle
+                    }
+                    Label {
+                        text: page.recording ? "正在录制" : page.status.state === "starting" ? "正在创建文件"
+                            : page.status.state === "stopping" ? "正在写入最后一批数据"
+                            : page.status.error ? "录制中断" : page.status.directory ? "录制已停止" : "准备录制"
+                        color: Theme.text
+                        font.weight: Font.DemiBold
+                        font.pixelSize: 17
+                    }
+                    Item { Layout.fillWidth: true }
+                    Label {
+                        color: Backend.online ? Theme.accent : Theme.muted
+                        text: Backend.online ? Backend.catalog.activeCount + " 路  ·  "
+                              + Backend.catalog.activeRate + " 标量/秒" : "未连接"
+                    }
+                }
+                RowLayout {
+                    spacing: 20
+                    Layout.fillWidth: true
+                    Readout {
+                        caption: "录制时长"
+                        value: Theme.clock(page.status.durationMs, false)
+                        tone: page.recording ? Theme.red : Theme.text
+                        monospace: true
+                        large: true
+                        Layout.preferredWidth: 1
+                    }
+                    Readout {
+                        caption: "样本行数"
+                        value: String(page.status.rows)
+                        monospace: true
+                        large: true
+                        Layout.preferredWidth: 1
+                    }
+                    Readout {
+                        caption: "CSV + 原始字节"
+                        value: Theme.bytes(page.status.bytes)
+                        monospace: true
+                        large: true
+                        Layout.preferredWidth: 1
+                    }
+                    ActionButton {
+                        Layout.preferredHeight: 43
+                        Layout.preferredWidth: 134
+                        primary: page.idle
+                        danger: !page.idle
+                        text: page.idle ? (Backend.online ? "开始录制" : "前往连接") : "停止录制"
+                        enabled: page.idle || page.recording
+                        onClicked: {
+                            if (page.recording)
+                                Backend.stopRecording()
+                            else if (!Backend.online)
+                                Backend.setPage(0)
+                            else
+                                Backend.startRecording(timeLimit.minutes[timeLimit.currentIndex],
+                                                       sizeLimit.sizes[sizeLimit.currentIndex])
+                        }
+                    }
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.minimumHeight: 283
+            Layout.preferredHeight: 305
+            Layout.fillHeight: true
+            spacing: 14
+            Panel {
+                Layout.fillHeight: true
+                Layout.preferredWidth: page.width * 0.5
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: page.pad
+                    spacing: 12
+                    Label { text: "写入设置"; color: Theme.text; font.weight: Font.DemiBold; font.pixelSize: 16 }
+                    Label { text: "根目录"; color: Theme.muted; font.pixelSize: 12 }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Field {
+                            readOnly: true
+                            Layout.fillWidth: true
+                            text: Backend.view.recordDirectory
+                            Accessible.name: "录制根目录"
+                            HoverHandler { id: pathHover }
+                            ToolTip.visible: pathHover.hovered
+                            ToolTip.text: text
+                        }
+                        ActionButton {
+                            text: "选择目录"
+                            enabled: page.idle
+                            onClicked: {
+                                folder.currentFolder = Backend.recordFolder()
+                                folder.open()
+                            }
+                        }
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        rowSpacing: 6
+                        columnSpacing: 14
+                        Label { text: "时长上限"; color: Theme.muted; font.pixelSize: 12 }
+                        Label { text: "文件总大小上限"; color: Theme.muted; font.pixelSize: 12 }
+                        Choice {
+                            id: timeLimit
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            enabled: page.idle
+                            readonly property var minutes: [0, 1, 5, 10, 30, 60, 120]
+                            model: ["不限", "1 分钟", "5 分钟", "10 分钟", "30 分钟", "1 小时", "2 小时"]
+                            currentIndex: 0
+                        }
+                        Choice {
+                            id: sizeLimit
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            enabled: page.idle
+                            readonly property var sizes: [0, 10, 50, 100, 512, 1024, 4096]
+                            model: ["不限", "10 MiB", "50 MiB", "100 MiB", "512 MiB", "1 GiB", "4 GiB"]
+                            currentIndex: 0
+                        }
+                    }
+                    Item { Layout.fillHeight: true }
+                    Label {
+                        Layout.fillWidth: true
+                        text: Backend.online && Backend.catalog.activeCount === 0
+                              ? "当前没有订阅。可以记录接收字节，订阅后才会写入遥测样本。"
+                              : "每次录制新建独立目录。达到任一上限或连接中断时，自动结束本次录制。"
+                        color: Backend.online && !Backend.catalog.activeCount ? Theme.amber : Theme.subtle
+                        font.pixelSize: 12
+                        wrapMode: Text.Wrap
+                        lineHeight: 1.25
+                    }
+                }
+            }
+
+            Panel {
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: page.pad
+                    spacing: 13
+                    Label { text: "输出文件"; color: Theme.text; font.weight: Font.DemiBold; font.pixelSize: 16 }
+                    Repeater {
+                        model: [
+                            { file: "telemetry.csv", note: "主机时间、设备采样时间、序号、有效位和每个变量的值", tint: Theme.accent },
+                            { file: "rx.bin", note: "按接收顺序保存的原始字节，包含响应和事件", tint: Theme.blue },
+                            { file: "metadata.json", note: "会话来源、变量目录、订阅变化、计数和结束原因", tint: Theme.amber }
+                        ]
+                        delegate: RowLayout {
+                            id: output
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 12
+                            Rectangle {
+                                width: 3
+                                height: 39
+                                radius: 2
+                                color: output.modelData.tint
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 5
+                                Text {
+                                    text: output.modelData.file
+                                    color: output.modelData.tint
+                                    font.family: Theme.mono
+                                    font.pixelSize: 14
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: output.modelData.note
+                                    wrapMode: Text.Wrap
+                                    color: Theme.muted
+                                    font.pixelSize: 12
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Panel {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.max(109, summary.implicitHeight + 34)
+            Layout.minimumHeight: 109
+            RowLayout {
+                id: summary
+                anchors.fill: parent
+                anchors.margins: 17
+                spacing: 16
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 7
+                    Label {
+                        Layout.fillWidth: true
+                        text: page.status.message || (page.idle ? "本次启动后还没有录制" : "当前输出目录")
+                        textFormat: Text.PlainText
+                        color: page.status.error ? Theme.red : Theme.muted
+                        wrapMode: Text.Wrap
+                    }
+                    Field {
+                        Layout.fillWidth: true
+                        text: page.status.directory || "—"
+                        Accessible.name: "本次录制目录"
+                        readOnly: true
+                        font.pixelSize: 12
+                        font.family: Theme.mono
+                    }
+                }
+                ActionButton {
+                    text: "回放本次录制"
+                    enabled: page.idle && page.status.canReplay
+                    onClicked: Backend.openLastRecording()
+                }
+            }
+        }
+    }
+}

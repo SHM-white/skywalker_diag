@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/configs">
+        <file alias="example_view.json">configs/example_view.json</file>
+    </qresource>
+</RCC>

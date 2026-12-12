@@ -1,0 +1,370 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs as Dialogs
+import SkyWalker.Diag
+
+ApplicationWindow {
+    id: window
+    minimumWidth: 960
+    minimumHeight: 640
+    title: "SkyWalker 诊断台 · SirinLink V2"
+    color: Theme.base
+    font.pixelSize: 13
+    palette.window: Theme.panel
+    palette.windowText: Theme.text
+    palette.text: Theme.text
+    palette.base: Theme.field
+    palette.button: Theme.raised
+    palette.buttonText: Theme.text
+    palette.highlight: Theme.accent
+    palette.highlightedText: Theme.darkText
+    palette.toolTipBase: Theme.raised
+    palette.toolTipText: Theme.text
+    palette.placeholderText: Theme.subtle
+
+    readonly property bool narrow: width < 1150
+    readonly property int railWidth: narrow ? 126 : 164
+    readonly property int edge: narrow ? 14 : 22
+    readonly property var sections: ["设备连接", "实时变量", "设备参数", "数据录制", "历史回放"]
+    readonly property color linkColor: Backend.online ? Theme.accent
+                                       : Backend.connectedOrTrying ? Theme.amber : Theme.subtle
+    readonly property bool capturing: Backend.recording.state !== "idle"
+    property bool restoring: true
+
+    function restoreWindow() {
+        restoring = true
+        const prefs = Backend.view
+        if (visibility === Window.Maximized && !prefs.maximized)
+            showNormal()
+        width = Math.max(minimumWidth, Math.min(prefs.width, Screen.desktopAvailableWidth || prefs.width))
+        height = Math.max(minimumHeight, Math.min(prefs.height, Screen.desktopAvailableHeight || prefs.height))
+        if (prefs.maximized)
+            showMaximized()
+        else
+            show()
+        Qt.callLater(function() { window.restoring = false })
+    }
+
+    function saveGeometry() {
+        if (!restoring && (visibility === Window.Windowed || visibility === Window.Maximized))
+            Backend.rememberWindow(width, height, visibility === Window.Maximized)
+    }
+
+    Component.onCompleted: restoreWindow()
+    onWidthChanged: geometryTimer.restart()
+    onHeightChanged: geometryTimer.restart()
+    onVisibilityChanged: geometryTimer.restart()
+    onClosing: saveGeometry()
+
+    Timer { id: geometryTimer; interval: 140; onTriggered: window.saveGeometry() }
+    Connections {
+        target: Backend
+        function onViewRestored() { window.restoreWindow() }
+        function onNotification(message, error) {
+            toast.message = message
+            toast.failure = error
+            toastTimer.restart()
+        }
+    }
+    Dialogs.FileDialog {
+        id: saveFile
+        title: "保存视图"
+        fileMode: Dialogs.FileDialog.SaveFile
+        nameFilters: ["视图配置 (*.json)"]
+        defaultSuffix: "json"
+        acceptLabel: "保存"
+        rejectLabel: "取消"
+        onAccepted: {
+            window.saveGeometry()
+            Backend.saveView(selectedFile)
+        }
+    }
+    Dialogs.FileDialog {
+        id: openFile
+        title: "载入视图"
+        fileMode: Dialogs.FileDialog.OpenFile
+        nameFilters: ["视图配置 (*.json)"]
+        acceptLabel: "载入"
+        rejectLabel: "取消"
+        onAccepted: Backend.loadView(selectedFile)
+    }
+    Shortcut { sequence: StandardKey.Save; onActivated: saveFile.open() }
+    Shortcut { sequence: StandardKey.Open; onActivated: openFile.open() }
+
+    Rectangle {
+        id: rail
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: footerBar.top
+        width: window.railWidth
+        color: Theme.rail
+        Rectangle { anchors.right: parent.right; height: parent.height; width: 1; color: Theme.line }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: window.narrow ? 10 : 15
+            spacing: 7
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 85
+                Row {
+                    id: mark
+                    y: 9
+                    height: 30
+                    spacing: 3
+                    Repeater {
+                        model: [9, 17, 30, 21, 12, 19, 8]
+                        delegate: Rectangle {
+                            required property int modelData
+                            width: 4
+                            radius: 2
+                            height: modelData
+                            y: (30 - height) / 2
+                            color: Theme.accent
+                        }
+                    }
+                }
+                Text {
+                    anchors.top: mark.bottom
+                    anchors.topMargin: 8
+                    text: "SkyWalker"
+                    color: Theme.text
+                    font.pixelSize: window.narrow ? 17 : 20
+                    font.weight: Font.Bold
+                    font.letterSpacing: 0.3
+                }
+            }
+            Label {
+                Layout.leftMargin: 5
+                Layout.bottomMargin: 5
+                text: "诊断工作区"
+                color: Theme.subtle
+                font.pixelSize: 11
+                font.letterSpacing: 1.4
+            }
+            Repeater {
+                model: window.sections
+                delegate: Button {
+                    id: tab
+                    required property int index
+                    required property string modelData
+                    readonly property bool current: Backend.view.page === index
+                    text: modelData
+                    hoverEnabled: true
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 43
+                    leftPadding: window.narrow ? 8 : 12
+                    rightPadding: 6
+                    onClicked: Backend.setPage(index)
+                    background: Rectangle {
+                        radius: 8
+                        color: tab.current ? Theme.accentDark : tab.hovered ? Theme.raised : "transparent"
+                        border.color: tab.visualFocus ? Theme.accent : "transparent"
+                    }
+                    contentItem: RowLayout {
+                        spacing: window.narrow ? 7 : 11
+                        Text {
+                            text: Theme.pad(tab.index + 1, 2)
+                            color: tab.current ? Theme.accent : Theme.subtle
+                            font.family: Theme.mono
+                            font.pixelSize: 12
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: tab.text
+                            color: tab.current ? Theme.accent : Theme.muted
+                            font.weight: tab.current ? Font.DemiBold : Font.Normal
+                            font.pixelSize: 14
+                        }
+                        Rectangle {
+                            visible: (tab.index === 3 && window.capturing)
+                                     || (tab.index === 4 && Backend.replay.playing)
+                            width: 6
+                            height: 6
+                            radius: 3
+                            color: tab.index === 3 ? Theme.red : Theme.blue
+                        }
+                    }
+                }
+            }
+            Item { Layout.fillHeight: true }
+            Rectangle {
+                visible: window.capturing
+                Layout.preferredHeight: 36
+                Layout.fillWidth: true
+                radius: 7
+                color: "#38222e"
+                Text {
+                    anchors.centerIn: parent
+                    text: "录制  " + Theme.clock(Backend.recording.durationMs, false)
+                    color: Theme.red
+                    font.pixelSize: 12
+                }
+                TapHandler { onTapped: Backend.setPage(3) }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
+            Label {
+                Layout.topMargin: 6
+                text: "SirinLink V2"
+                color: Theme.muted
+                font.family: Theme.mono
+                font.pixelSize: 13
+            }
+            Label {
+                text: "桌面诊断台"
+                color: Theme.subtle
+                font.pixelSize: 12
+                Layout.bottomMargin: 4
+            }
+        }
+    }
+
+    RowLayout {
+        id: titleBar
+        anchors.top: parent.top
+        anchors.left: rail.right
+        anchors.right: parent.right
+        anchors.leftMargin: window.edge
+        anchors.rightMargin: window.edge
+        height: window.height < 750 ? 60 : 74
+        spacing: 10
+        Label {
+            text: window.sections[Backend.view.page]
+            color: Theme.text
+            font.pixelSize: 22
+            font.weight: Font.DemiBold
+        }
+        Item { Layout.fillWidth: true }
+        Rectangle { width: 8; height: 8; radius: 4; color: window.linkColor }
+        Label {
+            Layout.maximumWidth: Math.max(118, titleBar.width - 535)
+            text: Backend.online ? Backend.endpoint : Backend.phase === "retry" ? "等待重连"
+                  : Backend.connectedOrTrying ? Backend.detail : "未连接"
+            textFormat: Text.PlainText
+            elide: Text.ElideMiddle
+            color: window.linkColor
+            font.pixelSize: 13
+            HoverHandler { id: connectionHover }
+            ToolTip.visible: connectionHover.hovered
+            ToolTip.text: Backend.detail
+        }
+        ActionButton {
+            visible: Backend.view.page !== 0
+            text: Backend.connectedOrTrying ? "断开" : "去连接"
+            danger: Backend.connectedOrTrying
+            compact: true
+            enabled: Backend.phase !== "closing"
+            onClicked: Backend.connectedOrTrying ? Backend.disconnectDevice() : Backend.setPage(0)
+        }
+        Rectangle { Layout.leftMargin: 5; Layout.rightMargin: 5; width: 1; height: 22; color: Theme.line }
+        ActionButton { text: "载入视图"; compact: true; onClicked: openFile.open() }
+        ActionButton { text: "保存视图"; compact: true; onClicked: saveFile.open() }
+    }
+
+    StackLayout {
+        anchors.left: rail.right
+        anchors.right: parent.right
+        anchors.top: titleBar.bottom
+        anchors.bottom: footerBar.top
+        anchors.leftMargin: window.edge
+        anchors.rightMargin: window.edge
+        anchors.bottomMargin: window.edge
+        currentIndex: Backend.view.page
+        ConnectPage {}
+        PlotPage {}
+        ParamsPage {}
+        RecordPage {}
+        ReplayPage {}
+    }
+
+    Rectangle {
+        id: footerBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 38
+        color: Theme.rail
+        Rectangle { width: parent.width; height: 1; color: Theme.line }
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            spacing: window.narrow ? 9 : 16
+            Label {
+                text: "设备 QoS"
+                font.weight: Font.DemiBold
+                color: Theme.muted
+                font.pixelSize: 12
+            }
+            Repeater {
+                model: [
+                    { key: "rx", caption: "接收" }, { key: "rxErrors", caption: "接收错", warn: true },
+                    { key: "tx", caption: "发送" }, { key: "txDrops", caption: "丢弃", warn: true },
+                    { key: "gaps", caption: "序号缺口", warn: true },
+                    { key: "crc", caption: "CRC", warn: true },
+                    { key: "cobs", caption: "COBS", warn: true },
+                    { key: "invalid", caption: "无效", warn: true },
+                    { key: "retries", caption: "重试" }
+                ]
+                delegate: RowLayout {
+                    id: counter
+                    required property var modelData
+                    required property int index
+                    readonly property var amount: Backend.stats[modelData.key] || 0
+                    visible: !window.narrow || index < 8
+                    spacing: 6
+                    Rectangle {
+                        visible: counter.index === 4
+                        width: 1
+                        height: 14
+                        color: Theme.line
+                        Layout.rightMargin: 5
+                    }
+                    Text { text: counter.modelData.caption; color: Theme.subtle; font.pixelSize: 12 }
+                    Text {
+                        Layout.maximumWidth: window.narrow ? 55 : 82
+                        text: String(counter.amount)
+                        elide: Text.ElideLeft
+                        color: counter.modelData.warn && counter.amount > 0 ? Theme.amber : Theme.text
+                        font.family: Theme.mono
+                        font.pixelSize: 12
+                    }
+                }
+            }
+            Item { Layout.fillWidth: true }
+            Label {
+                text: "重连  " + Backend.reconnects
+                color: Backend.reconnects > 0 ? Theme.amber : Theme.muted
+                font.pixelSize: 12
+            }
+        }
+    }
+
+    Rectangle {
+        id: toast
+        property string message: ""
+        property bool failure: false
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: footerBar.top
+        anchors.bottomMargin: 16
+        width: Math.min(window.width - 50, toastLabel.implicitWidth + 36)
+        height: toastLabel.implicitHeight + 22
+        radius: 9
+        color: failure ? "#462833" : "#143b37"
+        border.color: failure ? "#91495b" : "#277566"
+        visible: toastTimer.running
+        z: 10
+        Text {
+            id: toastLabel
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, window.width - 86)
+            wrapMode: Text.Wrap
+            text: toast.message
+            textFormat: Text.PlainText
+            color: toast.failure ? "#ffc5cd" : "#c2f9ec"
+            font.pixelSize: 13
+        }
+        TapHandler { onTapped: toastTimer.stop() }
+        Timer { id: toastTimer; interval: toast.failure ? 5200 : 2400 }
+    }
+}

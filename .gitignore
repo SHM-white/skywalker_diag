@@ -1,0 +1,18 @@
+# CMake build and install output
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/dist/
+/dist-*/
+/CMakeCache.txt
+/CMakeFiles/
+/CMakeUserPresets.json
+
+# Local IDE and OS files
+/.qtcreator/
+/.vs/
+*.user
+*.user.*
+.DS_Store
+Thumbs.db
