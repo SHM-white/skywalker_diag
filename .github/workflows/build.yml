@@ -102,6 +102,45 @@ jobs:
           arch: android_arm64_v8a
           cache: true
 
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ env.QT_VERSION }}-${{ hashFiles('CMakeLists.txt', 'android/**') }}
+          restore-keys: |
+            android-gradle-${{ env.QT_VERSION }}-
+            android-gradle-
+
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat <<'EOF' > "$HOME/.gradle/init.d/maven-mirror.gradle"
+          allprojects {
+              buildscript {
+                  repositories.all { repo ->
+                      if (repo instanceof MavenArtifactRepository) {
+                          def url = repo.url.toString()
+                          if (url.startsWith('https://repo.maven.apache.org/maven2')
+                                  || url.startsWith('https://repo1.maven.org/maven2')) {
+                              repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+                          }
+                      }
+                  }
+              }
+              repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def url = repo.url.toString()
+                      if (url.startsWith('https://repo.maven.apache.org/maven2')
+                              || url.startsWith('https://repo1.maven.org/maven2')) {
+                          repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+                      }
+                  }
+              }
+          }
+          EOF
+
       - name: Install Android SDK and NDK
         run: >-
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
