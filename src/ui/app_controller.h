@@ -37,6 +37,9 @@ class AppController : public QObject {
     Q_PROPERTY(QVariantMap device READ device NOTIFY deviceChanged)
     Q_PROPERTY(QVariantMap stats READ stats NOTIFY statsChanged)
     Q_PROPERTY(QVariantMap view READ view NOTIFY viewChanged)
+    Q_PROPERTY(QVariantList presets READ presets NOTIFY presetsChanged)
+    Q_PROPERTY(int recordMinutes READ recordMinutes WRITE setRecordMinutes NOTIFY recordLimitsChanged)
+    Q_PROPERTY(int recordMiB READ recordMiB WRITE setRecordMiB NOTIFY recordLimitsChanged)
     Q_PROPERTY(QVariantMap recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(QVariantMap replay READ replay NOTIFY replayChanged)
     Q_PROPERTY(QStringList journal READ journal NOTIFY journalChanged)
@@ -65,6 +68,9 @@ public:
     QVariantMap device() const { return m_device; }
     QVariantMap stats() const { return m_stats; }
     QVariantMap view() const;
+    QVariantList presets() const;
+    int recordMinutes() const { return m_recordMinutes; }
+    int recordMiB() const { return m_recordMiB; }
     QVariantMap recording() const { return m_recording; }
     QVariantMap replay() const { return m_replay; }
     QStringList journal() const { return m_journal; }
@@ -92,11 +98,19 @@ public:
     Q_INVOKABLE void saveView(const QUrl &file);
     Q_INVOKABLE void loadView(const QUrl &file);
     Q_INVOKABLE void exampleView();
+    Q_INVOKABLE bool savePreset(const QString &name);
+    Q_INVOKABLE void applyPreset(const QString &name);
+    Q_INVOKABLE void deletePreset(const QString &name);
+    Q_INVOKABLE void exportPreset(const QString &name, const QUrl &file);
+    Q_INVOKABLE void importPresets(const QUrl &file);
 
     Q_INVOKABLE QUrl recordFolder() const;
     Q_INVOKABLE QVariantList localRecordings() const;
     Q_INVOKABLE void chooseRecordFolder(const QUrl &folder);
+    Q_INVOKABLE void setRecordMinutes(int minutes);
+    Q_INVOKABLE void setRecordMiB(int mebibytes);
     Q_INVOKABLE void startRecording(int minutes, int mebibytes);
+    Q_INVOKABLE void startQuickRecording();
     Q_INVOKABLE void stopRecording();
     Q_INVOKABLE void openLastRecording();
     Q_INVOKABLE void loadReplay(const QUrl &file);
@@ -113,6 +127,8 @@ signals:
     void statsChanged();
     void viewChanged();
     void viewRestored();
+    void presetsChanged();
+    void recordLimitsChanged();
     void recordingChanged();
     void replayChanged();
     void journalChanged();
@@ -129,6 +145,8 @@ private:
     void remember(bool notify = true);
     void persist();
     void restore(const QString &path, bool startup);
+    int presetIndex(const QString &name) const;
+    bool persistPresets(const QList<ViewPreset> &previous);
     void defaultFolder();
     void resetPlayback();
 
@@ -143,6 +161,9 @@ private:
     ParameterModel *m_parameters;
     QTimer *m_saveTimer;
     ViewConfig m_view;
+    QList<ViewPreset> m_presets;
+    int m_recordMinutes = 0;
+    int m_recordMiB = 0;
     QStringList m_ports;
     QStringList m_journal;
     QString m_phase = QStringLiteral("idle");

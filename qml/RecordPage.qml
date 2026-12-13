@@ -170,7 +170,8 @@ Flickable {
                             enabled: page.idle
                             readonly property var minutes: [0, 1, 5, 10, 30, 60, 120]
                             model: ["不限", "1 分钟", "5 分钟", "10 分钟", "30 分钟", "1 小时", "2 小时"]
-                            currentIndex: 0
+                            currentIndex: Math.max(0, minutes.indexOf(Backend.recordMinutes))
+                            onActivated: function(i) { Backend.recordMinutes = minutes[i] }
                         }
                         Choice {
                             id: sizeLimit
@@ -179,7 +180,8 @@ Flickable {
                             enabled: page.idle
                             readonly property var sizes: [0, 10, 50, 100, 512, 1024, 4096]
                             model: ["不限", "10 MiB", "50 MiB", "100 MiB", "512 MiB", "1 GiB", "4 GiB"]
-                            currentIndex: 0
+                            currentIndex: Math.max(0, sizes.indexOf(Backend.recordMiB))
+                            onActivated: function(i) { Backend.recordMiB = sizes[i] }
                         }
                     }
                     Item { Layout.fillHeight: true }

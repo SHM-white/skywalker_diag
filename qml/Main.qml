@@ -100,6 +100,7 @@ ApplicationWindow {
         rejectLabel: "取消"
         onAccepted: Backend.loadView(selectedFile)
     }
+    PresetDialog { id: presetDialog }
     Shortcut { sequence: StandardKey.Save; onActivated: saveFile.open() }
     Shortcut { sequence: StandardKey.Open; onActivated: openFile.open() }
 
@@ -206,13 +207,27 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 radius: 7
                 color: "#38222e"
-                Text {
+                RowLayout {
                     anchors.centerIn: parent
-                    text: "录制  " + Theme.clock(Backend.recording.durationMs, false)
-                    color: Theme.red
-                    font.pixelSize: 12
+                    spacing: 6
+                    Rectangle { width: 6; height: 6; radius: 3; color: Theme.red }
+                    Text {
+                        text: "录制  " + Theme.clock(Backend.recording.durationMs, false)
+                        color: Theme.red
+                        font.pixelSize: 12
+                    }
                 }
                 TapHandler { onTapped: Backend.setPage(3) }
+            }
+            ActionButton {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 38
+                primary: !window.capturing && Backend.online
+                danger: window.capturing
+                text: window.capturing ? (Backend.recording.state === "stopping" ? "正在停止" : "停止录制") : "开始录制"
+                enabled: window.capturing ? Backend.recording.state === "recording" : Backend.online
+                hint: window.capturing ? "停止当前录制" : (Backend.online ? "使用当前录制设置开始录制" : "连接设备后可开始录制")
+                onClicked: window.capturing ? Backend.stopRecording() : Backend.startQuickRecording()
             }
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
             Label {
@@ -271,8 +286,18 @@ ApplicationWindow {
             onClicked: Backend.connectedOrTrying ? Backend.disconnectDevice() : Backend.setPage(0)
         }
         Rectangle { visible: !window.compact; Layout.leftMargin: 5; Layout.rightMargin: 5; width: 1; height: 22; color: Theme.line }
+        ActionButton { visible: !window.compact; text: "预设视图"; compact: true; onClicked: presetDialog.open() }
         ActionButton { visible: !window.compact; text: "载入视图"; compact: true; onClicked: openFile.open() }
         ActionButton { visible: !window.compact; text: "保存视图"; compact: true; onClicked: saveFile.open() }
+        ActionButton {
+            visible: window.compact && (Backend.online || window.capturing)
+            compact: true
+            primary: !window.capturing
+            danger: window.capturing
+            text: window.capturing ? "停止" : "录制"
+            enabled: window.capturing ? Backend.recording.state === "recording" : Backend.online
+            onClicked: window.capturing ? Backend.stopRecording() : Backend.startQuickRecording()
+        }
         ActionButton {
             visible: window.compact
             text: "视图"
@@ -281,6 +306,7 @@ ApplicationWindow {
                 id: viewMenu
                 x: parent.width - width
                 y: parent.height
+                MenuItem { text: "预设视图"; onTriggered: presetDialog.open() }
                 MenuItem { text: "载入视图"; onTriggered: openFile.open() }
                 MenuItem { text: "保存视图"; onTriggered: saveFile.open() }
                 MenuItem { text: "载入示例视图"; onTriggered: Backend.exampleView() }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QList>
 #include <QMap>
 #include <QString>
 
@@ -15,6 +16,15 @@ struct TraceStyle {
 };
 
 using TraceStyles = QMap<QString, TraceStyle>;
+
+struct ViewPreset {
+    QString name;
+    bool stacked = false;
+    int seconds = 10;
+    int catalogWidth = 460;
+    bool catalogVisible = true;
+    TraceStyles traces;
+};
 
 struct ViewConfig {
     bool mock = true;
@@ -32,9 +42,15 @@ struct ViewConfig {
     TraceStyles traces;
 
     static QString lastPath();
+    static QString presetsPath();
     static QColor palette(int index);
     static bool validRange(double low, double high);
     static bool validSeconds(int seconds);
     static bool load(const QString &path, ViewConfig &config, QString &error);
     bool save(const QString &path, QString &error) const;
+    static bool loadPresets(const QString &path, QList<ViewPreset> &presets, QString &error);
+    static bool savePresets(const QString &path, const QList<ViewPreset> &presets, QString &error);
+    static bool exportPreset(const QString &path, const ViewPreset &preset, const ViewConfig &base,
+                             QString &error);
+    static bool importPresets(const QString &path, QList<ViewPreset> &imported, QString &error);
 };

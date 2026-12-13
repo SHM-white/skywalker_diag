@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QMetaObject>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTime>
 #include <algorithm>
@@ -48,6 +49,12 @@ AppController::AppController(QObject *parent)
     connect(m_saveTimer, &QTimer::timeout, this, &AppController::persist);
     const auto path = ViewConfig::lastPath();
     restore(QFileInfo::exists(path) ? path : Example, true);
+    const auto presetsPath = ViewConfig::presetsPath();
+    QString error;
+    if (QFileInfo::exists(presetsPath) && !ViewConfig::loadPresets(presetsPath, m_presets, error)) {
+        const auto warning = QStringLiteral("载入预设失败 · ") + error;
+        QTimer::singleShot(0, this, [this, warning] { announce(warning, true); });
+    }
     m_recording = {{"state", QStringLiteral("idle")}, {"rows", 0}, {"bytes", 0},
                    {"durationMs", 0}, {"directory", QString()}, {"canReplay", false},
                    {"message", QString()}, {"error", false}};
@@ -611,6 +618,147 @@ void AppController::exampleView()
     restore(Example, false);
 }
 
+QVariantList AppController::presets() const
+{
+    QVariantList result;
+    for (const auto &preset : m_presets) {
+        int selected = 0;
+        for (const auto &style : preset.traces) {
+            if (style.selected)
+                ++selected;
+        }
+        result.append(QVariantMap{{"name", preset.name}, {"traceCount", selected},
+                                  {"stacked", preset.stacked}, {"seconds", preset.seconds}});
+    }
+    return result;
+}
+
+int AppController::presetIndex(const QString &name) const
+{
+    for (int i = 0; i < m_presets.size(); ++i) {
+        if (m_presets.at(i).name == name)
+            return i;
+    }
+    return -1;
+}
+
+bool AppController::persistPresets(const QList<ViewPreset> &previous)
+{
+    QString error;
+    if (!ViewConfig::savePresets(ViewConfig::presetsPath(), m_presets, error)) {
+        m_presets = previous;
+        announce(QStringLiteral("保存预设失败 · ") + error, true);
+        return false;
+    }
+    emit presetsChanged();
+    return true;
+}
+
+bool AppController::savePreset(const QString &name)
+{
+    const auto trimmed = name.trimmed();
+    if (trimmed.isEmpty() || trimmed.size() > 64) {
+        announce(QStringLiteral("请输入 1 至 64 个字符的预设名称"), true);
+        return false;
+    }
+    if (m_catalog->rowCountValue() > 0)
+        m_catalog->collectStyles(m_view.traces);
+    const ViewPreset preset{trimmed, m_view.stacked, m_view.seconds, m_view.catalogWidth,
+                            m_view.catalogVisible, m_view.traces};
+    const auto previous = m_presets;
+    const int index = presetIndex(trimmed);
+    if (index < 0)
+        m_presets.append(preset);
+    else
+        m_presets[index] = preset;
+    if (!persistPresets(previous))
+        return false;
+    announce(QStringLiteral("预设已保存 · ") + trimmed);
+    return true;
+}
+
+void AppController::applyPreset(const QString &name)
+{
+    const int index = presetIndex(name);
+    if (index < 0)
+        return;
+    const auto preset = m_presets.at(index);
+    m_view.stacked = preset.stacked;
+    m_view.seconds = preset.seconds;
+    m_view.catalogWidth = preset.catalogWidth;
+    m_view.catalogVisible = preset.catalogVisible;
+    m_view.traces = preset.traces;
+    m_catalog->applyStyles(m_view.traces);
+    m_replayCatalog->applyStyles(m_view.traces);
+    remember();
+    if (online() && !m_ratesBusy && m_catalog->pendingChanges() && m_catalog->rateError().isEmpty())
+        applyRates();
+    announce(QStringLiteral("已应用预设 · ") + preset.name);
+}
+
+void AppController::deletePreset(const QString &name)
+{
+    const int index = presetIndex(name);
+    if (index < 0)
+        return;
+    const auto previous = m_presets;
+    m_presets.removeAt(index);
+    if (persistPresets(previous))
+        announce(QStringLiteral("已删除预设 · ") + name);
+}
+
+void AppController::exportPreset(const QString &name, const QUrl &file)
+{
+    const auto path = filePath(file);
+    QString error;
+    bool saved;
+    if (name.isEmpty()) {
+        if (m_presets.isEmpty()) {
+            announce(QStringLiteral("暂无可导出的预设"), true);
+            return;
+        }
+        saved = ViewConfig::savePresets(path, m_presets, error);
+    } else {
+        const int index = presetIndex(name);
+        if (index < 0) {
+            announce(QStringLiteral("找不到预设 · ") + name, true);
+            return;
+        }
+        saved = ViewConfig::exportPreset(path, m_presets.at(index), m_view, error);
+    }
+    if (!saved) {
+        announce(QStringLiteral("导出预设失败 · ") + error, true);
+        return;
+    }
+    announce(QStringLiteral("预设已导出 · ") + QFileInfo(path).fileName());
+}
+
+void AppController::importPresets(const QUrl &file)
+{
+    const auto path = filePath(file);
+    QList<ViewPreset> incoming;
+    QString error;
+    if (!ViewConfig::importPresets(path, incoming, error)) {
+        announce(QStringLiteral("导入预设失败 · ") + error, true);
+        return;
+    }
+    const auto previous = m_presets;
+    QSet<QString> names;
+    for (const auto &preset : previous)
+        names.insert(preset.name);
+    for (auto &preset : incoming) {
+        const auto original = preset.name;
+        for (int n = 2; names.contains(preset.name); ++n) {
+            const auto suffix = QStringLiteral(" (%1)").arg(n);
+            preset.name = original.left(64 - suffix.size()) + suffix;
+        }
+        names.insert(preset.name);
+        m_presets.append(std::move(preset));
+    }
+    if (persistPresets(previous))
+        announce(QStringLiteral("已导入 %1 个预设").arg(incoming.size()));
+}
+
 QUrl AppController::recordFolder() const
 {
     QDir directory(m_view.recordDirectory);
@@ -644,6 +792,27 @@ void AppController::chooseRecordFolder(const QUrl &folder)
     remember();
 }
 
+void AppController::setRecordMinutes(int minutes)
+{
+    if (minutes >= 0 && minutes != m_recordMinutes) {
+        m_recordMinutes = minutes;
+        emit recordLimitsChanged();
+    }
+}
+
+void AppController::setRecordMiB(int mebibytes)
+{
+    if (mebibytes >= 0 && mebibytes != m_recordMiB) {
+        m_recordMiB = mebibytes;
+        emit recordLimitsChanged();
+    }
+}
+
+void AppController::startQuickRecording()
+{
+    startRecording(m_recordMinutes, m_recordMiB);
+}
+
 void AppController::startRecording(int minutes, int mebibytes)
 {
     if (!online() || m_recording.value("state").toString() != QStringLiteral("idle"))
@@ -659,6 +828,11 @@ void AppController::startRecording(int minutes, int mebibytes)
     m_recording = {{"state", QStringLiteral("starting")}, {"rows", 0}, {"bytes", 0},
                    {"durationMs", 0}, {"directory", QString()}, {"canReplay", false},
                    {"message", QString()}, {"error", false}};
+    if (minutes != m_recordMinutes || mebibytes != m_recordMiB) {
+        m_recordMinutes = minutes;
+        m_recordMiB = mebibytes;
+        emit recordLimitsChanged();
+    }
     emit recordingChanged();
     QMetaObject::invokeMethod(m_session, [s = m_session, epoch = m_epoch, options] {
         s->beginRecording(epoch, options);

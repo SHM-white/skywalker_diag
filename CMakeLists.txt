@@ -53,6 +53,7 @@ set(qml_files
     qml/components/Readout.qml
     qml/components/TraceView.qml
     qml/components/TraceSettings.qml
+    qml/components/PresetDialog.qml
     qml/components/ChannelTable.qml
     qml/components/EmptyState.qml
 )

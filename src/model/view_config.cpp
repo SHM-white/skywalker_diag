@@ -19,6 +19,12 @@ QString ViewConfig::lastPath()
         .filePath(QStringLiteral("last_view.json"));
 }
 
+QString ViewConfig::presetsPath()
+{
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation))
+        .filePath(QStringLiteral("presets.json"));
+}
+
 QColor ViewConfig::palette(int index)
 {
     static const char *const colors[] = {
@@ -39,24 +45,151 @@ bool ViewConfig::validSeconds(int n)
     return n == 2 || n == 5 || n == 10 || n == 20 || n == 30 || n == 60;
 }
 
-bool ViewConfig::load(const QString &path, ViewConfig &config, QString &error)
+namespace {
+const QString PresetsKind = QStringLiteral("skywalker-presets");
+
+bool readJsonFile(const QString &path, QJsonObject &root, QString &error)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         error = file.errorString();
         return false;
     }
-    if (file.size() > 32 * 1024 * 1024) {
+    constexpr qint64 maxBytes = 32 * 1024 * 1024;
+    const auto data = file.read(maxBytes + 1);
+    if (data.size() > maxBytes) {
         error = QStringLiteral("视图文件过大");
         return false;
     }
     QJsonParseError parseError;
-    const auto document = QJsonDocument::fromJson(file.readAll(), &parseError);
+    const auto document = QJsonDocument::fromJson(data, &parseError);
     if (parseError.error != QJsonParseError::NoError) {
         error = QStringLiteral("JSON 解析失败 · 字节 %1 · %2").arg(parseError.offset).arg(parseError.errorString());
         return false;
     }
-    const auto root = document.object();
+    root = document.object();
+    return true;
+}
+
+bool tracesFromJson(const QJsonArray &array, TraceStyles &traces, QString &error)
+{
+    const double missing = std::numeric_limits<double>::quiet_NaN();
+    for (const auto &value : array) {
+        const auto object = value.toObject();
+        const QString name = object.value("name").toString();
+        TraceStyle item;
+        item.selected = object.value("selected").toBool();
+        item.rate = object.value("hz").toInt();
+        item.automatic = object.value("auto").toBool(true);
+        item.low = object.value("low").toDouble(missing);
+        item.high = object.value("high").toDouble(missing);
+        item.visible = object.value("visible").toBool(true);
+        item.color = QColor(object.value("color").toString());
+        if (name.isEmpty() || traces.contains(name) || name.toUtf8().size() > 255
+            || !object.value("selected").isBool() || !sl::validRate(item.rate, sl::MaxRate)
+            || !item.color.isValid() || item.color.alpha() != 255 || !ViewConfig::validRange(item.low, item.high)) {
+            error = QStringLiteral("变量名重复或曲线配置无效 · %1").arg(name);
+            return false;
+        }
+        traces.insert(name, item);
+    }
+    return true;
+}
+
+QJsonArray tracesToJson(const TraceStyles &traces)
+{
+    QJsonArray channels;
+    for (auto it = traces.cbegin(); it != traces.cend(); ++it) {
+        const auto &s = it.value();
+        channels.append(QJsonObject{
+            {"name", it.key()}, {"selected", s.selected}, {"hz", s.rate},
+            {"color", s.color.name()}, {"auto", s.automatic}, {"low", s.low},
+            {"high", s.high}, {"visible", s.visible}
+        });
+    }
+    return channels;
+}
+
+QJsonObject viewToJson(const ViewConfig &view)
+{
+    const QJsonObject connection{{"mock", view.mock}, {"port", view.port}, {"baud", view.baud}};
+    const QJsonObject layout{
+        {"width", view.width}, {"height", view.height}, {"maximized", view.maximized}, {"page", view.page},
+        {"catalogWidth", view.catalogWidth}, {"catalogVisible", view.catalogVisible},
+        {"stacked", view.stacked}, {"seconds", view.seconds}
+    };
+    return {{"version", 1}, {"connection", connection}, {"layout", layout},
+            {"recordDirectory", view.recordDirectory}, {"traces", tracesToJson(view.traces)}};
+}
+
+bool presetsFromJson(const QJsonObject &root, QList<ViewPreset> &presets, QString &error)
+{
+    if (root.value("version").toInt() != 1 || root.value("kind").toString() != PresetsKind
+        || !root.value("presets").isArray()) {
+        error = QStringLiteral("预设版本或结构不正确");
+        return false;
+    }
+    QList<ViewPreset> next;
+    const auto array = root.value("presets").toArray();
+    for (const auto &value : array) {
+        const auto object = value.toObject();
+        ViewPreset preset;
+        preset.name = object.value("name").toString().trimmed();
+        preset.stacked = object.value("stacked").toBool();
+        preset.seconds = object.value("seconds").toInt();
+        preset.catalogWidth = object.value("catalogWidth").toInt();
+        preset.catalogVisible = object.value("catalogVisible").toBool(true);
+        if (preset.name.isEmpty() || preset.name.size() > 64 || !ViewConfig::validSeconds(preset.seconds)
+            || preset.catalogWidth < 360 || preset.catalogWidth > 800 || !object.value("traces").isArray()
+            || !object.value("stacked").isBool() || !object.value("catalogVisible").isBool()) {
+            error = QStringLiteral("预设名称或布局无效 · ") + preset.name;
+            return false;
+        }
+        if (!tracesFromJson(object.value("traces").toArray(), preset.traces, error))
+            return false;
+        next.append(std::move(preset));
+    }
+    presets = std::move(next);
+    return true;
+}
+
+bool writeJsonFile(const QString &path, const QJsonObject &root, QString &error)
+{
+    const auto data = QJsonDocument(root).toJson(QJsonDocument::Indented);
+#ifdef Q_OS_ANDROID
+    // A document provider grants access to one file, not to sibling temporary files.
+    if (path.startsWith(QStringLiteral("content://"))) {
+        QFile document(path);
+        if (!document.open(QIODevice::WriteOnly | QIODevice::Truncate)
+            || document.write(data) != data.size() || !document.flush()) {
+            error = document.errorString();
+            return false;
+        }
+        return true;
+    }
+#endif
+    if (path.isEmpty() || !QDir().mkpath(QFileInfo(path).absolutePath())) {
+        error = QStringLiteral("无法创建视图文件目录");
+        return false;
+    }
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        error = file.errorString();
+        return false;
+    }
+    if (file.write(data) != data.size() || !file.commit()) {
+        error = file.errorString();
+        return false;
+    }
+    return true;
+}
+}
+
+bool ViewConfig::load(const QString &path, ViewConfig &config, QString &error)
+{
+    QJsonObject root;
+    if (!readJsonFile(path, root, error))
+        return false;
     if (root.value("version").toInt() != 1 || !root.value("traces").isArray()
         || !root.value("connection").isObject() || !root.value("layout").isObject()) {
         error = QStringLiteral("视图版本或结构不正确");
@@ -89,75 +222,67 @@ bool ViewConfig::load(const QString &path, ViewConfig &config, QString &error)
         return false;
     }
     next.recordDirectory = root.value("recordDirectory").toString();
-    const auto traces = root.value("traces").toArray();
-    const double missing = std::numeric_limits<double>::quiet_NaN();
-    for (const auto &value : traces) {
-        const auto object = value.toObject();
-        const QString name = object.value("name").toString();
-        TraceStyle item;
-        item.selected = object.value("selected").toBool();
-        item.rate = object.value("hz").toInt();
-        item.automatic = object.value("auto").toBool(true);
-        item.low = object.value("low").toDouble(missing);
-        item.high = object.value("high").toDouble(missing);
-        item.visible = object.value("visible").toBool(true);
-        item.color = QColor(object.value("color").toString());
-        if (name.isEmpty() || next.traces.contains(name) || name.toUtf8().size() > 255
-            || !object.value("selected").isBool() || !sl::validRate(item.rate, sl::MaxRate)
-            || !item.color.isValid() || item.color.alpha() != 255 || !validRange(item.low, item.high)) {
-            error = QStringLiteral("变量名重复或曲线配置无效 · %1").arg(name);
-            return false;
-        }
-        next.traces.insert(name, item);
-    }
+    if (!tracesFromJson(root.value("traces").toArray(), next.traces, error))
+        return false;
     config = std::move(next);
     return true;
 }
 
 bool ViewConfig::save(const QString &path, QString &error) const
 {
-    const QJsonObject connection{{"mock", mock}, {"port", port}, {"baud", baud}};
-    const QJsonObject layout{
-        {"width", width}, {"height", height}, {"maximized", maximized}, {"page", page},
-        {"catalogWidth", catalogWidth}, {"catalogVisible", catalogVisible},
-        {"stacked", stacked}, {"seconds", seconds}
-    };
-    QJsonArray channels;
-    for (auto it = traces.cbegin(); it != traces.cend(); ++it) {
-        const auto &s = it.value();
-        channels.append(QJsonObject{
-            {"name", it.key()}, {"selected", s.selected}, {"hz", s.rate},
-            {"color", s.color.name()}, {"auto", s.automatic}, {"low", s.low},
-            {"high", s.high}, {"visible", s.visible}
+    return writeJsonFile(path, viewToJson(*this), error);
+}
+
+bool ViewConfig::loadPresets(const QString &path, QList<ViewPreset> &presets, QString &error)
+{
+    QJsonObject root;
+    return readJsonFile(path, root, error) && presetsFromJson(root, presets, error);
+}
+
+bool ViewConfig::savePresets(const QString &path, const QList<ViewPreset> &presets, QString &error)
+{
+    QJsonArray array;
+    for (const auto &preset : presets) {
+        array.append(QJsonObject{
+            {"name", preset.name}, {"stacked", preset.stacked}, {"seconds", preset.seconds},
+            {"catalogWidth", preset.catalogWidth}, {"catalogVisible", preset.catalogVisible},
+            {"traces", tracesToJson(preset.traces)}
         });
     }
-    const QJsonObject root{{"version", 1}, {"connection", connection}, {"layout", layout},
-                           {"recordDirectory", recordDirectory}, {"traces", channels}};
-    const auto data = QJsonDocument(root).toJson(QJsonDocument::Indented);
-#ifdef Q_OS_ANDROID
-    // A document provider grants access to one file, not to sibling temporary files.
-    if (path.startsWith(QStringLiteral("content://"))) {
-        QFile document(path);
-        if (!document.open(QIODevice::WriteOnly | QIODevice::Truncate)
-            || document.write(data) != data.size() || !document.flush()) {
-            error = document.errorString();
-            return false;
-        }
-        return true;
-    }
-#endif
-    if (path.isEmpty() || !QDir().mkpath(QFileInfo(path).absolutePath())) {
-        error = QStringLiteral("无法创建视图文件目录");
+    return writeJsonFile(path, {{"version", 1}, {"kind", PresetsKind}, {"presets", array}}, error);
+}
+
+bool ViewConfig::exportPreset(const QString &path, const ViewPreset &preset, const ViewConfig &base,
+                              QString &error)
+{
+    ViewConfig view = base;
+    view.stacked = preset.stacked;
+    view.seconds = preset.seconds;
+    view.catalogWidth = preset.catalogWidth;
+    view.catalogVisible = preset.catalogVisible;
+    view.traces = preset.traces;
+    auto root = viewToJson(view);
+    root.insert("name", preset.name);
+    return writeJsonFile(path, root, error);
+}
+
+bool ViewConfig::importPresets(const QString &path, QList<ViewPreset> &imported, QString &error)
+{
+    QJsonObject root;
+    if (!readJsonFile(path, root, error))
         return false;
-    }
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) {
-        error = file.errorString();
+    if (root.value("kind").toString() == PresetsKind && root.value("presets").isArray())
+        return presetsFromJson(root, imported, error);
+
+    ViewConfig view;
+    if (!load(path, view, error))
         return false;
-    }
-    if (file.write(data) != data.size() || !file.commit()) {
-        error = file.errorString();
-        return false;
-    }
+    auto name = root.value("name").toString().trimmed();
+    if (name.isEmpty())
+        name = QFileInfo(path).completeBaseName().trimmed();
+    if (name.isEmpty())
+        name = QStringLiteral("导入预设");
+    imported = {ViewPreset{name.left(64), view.stacked, view.seconds, view.catalogWidth,
+                           view.catalogVisible, view.traces}};
     return true;
 }
