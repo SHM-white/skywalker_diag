@@ -44,6 +44,13 @@ Panel {
                 color: Theme.muted
             }
             Item { Layout.fillWidth: true }
+            ActionButton {
+                visible: plot.customZoom && !Backend.view.stacked
+                compact: true
+                text: "重置缩放"
+                hint: "恢复自动缩放（也可双击绘图区）"
+                onClicked: plot.resetZoom()
+            }
             Choice {
                 Layout.preferredWidth: 85
                 Layout.preferredHeight: Theme.mobile ? 44 : 31
@@ -83,6 +90,7 @@ Panel {
                 interactive: contentHeight > height
                 ScrollBar.vertical: ScrollBar { policy: tracks.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
                 TracePlot {
+                    id: plot
                     width: tracks.width
                     height: tracks.height
                     y: tracks.contentY
@@ -93,6 +101,74 @@ Panel {
                     focusRow: view.focusRow
                     verticalOffset: tracks.contentY
                     visible: view.catalog.visibleCount > 0
+
+                    WheelHandler {
+                        enabled: view.catalog.visibleCount > 0
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: function(event) {
+                            if (event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) {
+                                const idx = Theme.windows.indexOf(Backend.view.seconds)
+                                if (idx >= 0) {
+                                    const next = event.angleDelta.y > 0
+                                                 ? Math.max(0, idx - 1)
+                                                 : Math.min(Theme.windows.length - 1, idx + 1)
+                                    if (next !== idx)
+                                        Backend.setSeconds(Theme.windows[next])
+                                }
+                                event.accepted = true
+                                return
+                            }
+                            if (Backend.view.stacked) {
+                                event.accepted = false
+                                return
+                            }
+                            const normY = (point.position.y - 10) / Math.max(1, plot.height - 38)
+                            const steps = event.angleDelta.y / 120.0
+                            if (steps !== 0)
+                                plot.zoomY(Math.pow(1.22, steps), normY)
+                            event.accepted = true
+                        }
+                    }
+
+                    DragHandler {
+                        id: yPan
+                        enabled: !Backend.view.stacked && view.catalog.visibleCount > 0
+                        target: null
+                        xAxis.enabled: false
+                        property real lastY: 0
+                        onActiveChanged: lastY = active ? translation.y : 0
+                        onTranslationChanged: {
+                            if (active) {
+                                const dy = translation.y - lastY
+                                lastY = translation.y
+                                if (dy !== 0)
+                                    plot.panY(dy)
+                            }
+                        }
+                    }
+
+                    PinchHandler {
+                        id: yPinch
+                        enabled: !Backend.view.stacked && view.catalog.visibleCount > 0
+                        target: null
+                        property real lastScale: 1.0
+                        onActiveChanged: lastScale = active ? activeScale : 1.0
+                        onActiveScaleChanged: {
+                            if (active && lastScale > 0) {
+                                const ratio = activeScale / lastScale
+                                lastScale = activeScale
+                                if (ratio > 0 && ratio !== 1.0) {
+                                    const normY = (centroid.position.y - 10) / Math.max(1, plot.height - 38)
+                                    plot.zoomY(ratio, normY)
+                                }
+                            }
+                        }
+                    }
+
+                    TapHandler {
+                        enabled: !Backend.view.stacked && plot.customZoom
+                        onDoubleTapped: plot.resetZoom()
+                    }
                 }
             }
             EmptyState {
@@ -123,7 +199,9 @@ Panel {
             Label {
                 Layout.fillWidth: true
                 text: Backend.view.stacked ? "开关控制显隐，双击数值设置量程"
-                         : "开关控制显隐，点卡片以此量统一纵轴，双击设量程"
+                         : Theme.mobile
+                           ? "点卡片锁定/取消纵轴，上下滑平移，双指缩放，双击复位"
+                           : "点卡片锁定/取消纵轴，滚轮缩放，上下拖平移，Ctrl+滚轮调时间"
                 color: Theme.subtle
                 font.pixelSize: 11
                 elide: Text.ElideRight
@@ -244,7 +322,7 @@ Panel {
                                     font.pixelSize: 12
                                     elide: Text.ElideMiddle
                                     TapHandler {
-                                        onTapped: view.focusRow = card.sourceRow
+                                        onTapped: view.focusRow = view.focusRow === card.sourceRow ? -1 : card.sourceRow
                                         onDoubleTapped: editor.configure(view.catalog, card.sourceRow)
                                     }
                                 }
@@ -308,7 +386,7 @@ Panel {
                                     elide: Text.ElideRight
                                 }
                                 TapHandler {
-                                    onTapped: view.focusRow = card.sourceRow
+                                    onTapped: view.focusRow = view.focusRow === card.sourceRow ? -1 : card.sourceRow
                                     onDoubleTapped: editor.configure(view.catalog, card.sourceRow)
                                 }
                             }

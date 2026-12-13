@@ -356,9 +356,9 @@ void drawTrackLabels(QPainter &p, const Trace &t, const QRectF &area, Range rang
     p.drawText(QRectF(8, area.bottom() - 17, 104, 17), Qt::AlignVCenter | Qt::AlignRight, label(range.low));
 }
 
-void drawAxisLabels(QPainter &p, const Trace &t, const QRectF &area, Range range)
+void drawAxisLabels(QPainter &p, const QColor &color, const QRectF &area, Range range)
 {
-    p.setPen(t.style.color);
+    p.setPen(color);
     for (int i = 0; i <= 4; ++i) {
         const double y = area.top() + area.height() * i / 4;
         p.drawText(QRectF(0, y - 8, 60, 16), Qt::AlignRight | Qt::AlignVCenter,
@@ -425,6 +425,8 @@ void PlotItem::setStacked(bool value)
 {
     if (m_stacked != value) {
         m_stacked = value;
+        if (m_stacked)
+            m_manualY = false;
         emit scaleChanged();
     }
 }
@@ -439,8 +441,9 @@ void PlotItem::setVerticalOffset(qreal value)
 
 void PlotItem::setFocusRow(int row)
 {
-    if (m_focus != row) {
+    if (m_focus != row || m_manualY) {
         m_focus = row;
+        m_manualY = false;
         emit scaleChanged();
     }
 }
@@ -449,6 +452,53 @@ void PlotItem::setReplay(bool value)
 {
     if (m_replay != value) {
         m_replay = value;
+        emit scaleChanged();
+    }
+}
+
+void PlotItem::zoomY(qreal factor, qreal normY)
+{
+    if (m_stacked || !std::isfinite(factor) || factor <= 0.0)
+        return;
+    if (!m_manualY) {
+        m_manualLow = m_lastLow;
+        m_manualHigh = m_lastHigh;
+        m_manualY = true;
+    }
+    const double span = m_manualHigh - m_manualLow;
+    if (!(span > 0.0) || !std::isfinite(span))
+        return;
+    const double clampedNorm = std::clamp(double(normY), 0.0, 1.0);
+    const double anchor = m_manualHigh - clampedNorm * span;
+    const double nextSpan = std::clamp(span / double(factor), 1e-7, 1e12);
+    m_manualHigh = anchor + clampedNorm * nextSpan;
+    m_manualLow = m_manualHigh - nextSpan;
+    emit scaleChanged();
+}
+
+void PlotItem::panY(qreal deltaPixels)
+{
+    if (m_stacked || !std::isfinite(deltaPixels) || deltaPixels == 0.0)
+        return;
+    const double graphHeight = std::max(1.0, double(height()) - 38.0);
+    if (!m_manualY) {
+        m_manualLow = m_lastLow;
+        m_manualHigh = m_lastHigh;
+        m_manualY = true;
+    }
+    const double span = m_manualHigh - m_manualLow;
+    if (!(span > 0.0) || !std::isfinite(span))
+        return;
+    const double shift = (double(deltaPixels) / graphHeight) * span;
+    m_manualLow += shift;
+    m_manualHigh += shift;
+    emit scaleChanged();
+}
+
+void PlotItem::resetZoom()
+{
+    if (m_manualY) {
+        m_manualY = false;
         emit scaleChanged();
     }
 }
@@ -539,22 +589,47 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     const auto &rows = model->activeRows();
     const int count = model->visibleCount();
     int primary = -1;
+    int firstVisible = -1;
     std::optional<Range> sharedRange;
     if (!m_stacked) {
         for (int row : rows) {
-            if (model->trace(row).style.visible && (primary < 0 || row == m_focus))
+            if (!model->trace(row).style.visible)
+                continue;
+            if (firstVisible < 0)
+                firstVisible = row;
+            if (row == m_focus)
                 primary = row;
         }
-        if (primary >= 0) {
+        if (m_manualY) {
+            sharedRange = Range{m_manualLow, m_manualHigh};
+        } else if (primary >= 0) {
             sharedRange = decimate(model->trace(primary), graph, left, right, sx, m_indices);
-            if (painter)
-                drawAxisLabels(*painter, model->trace(primary), graph, *sharedRange);
+        } else {
+            double allLow = std::numeric_limits<double>::infinity();
+            double allHigh = -allLow;
+            for (int row : rows) {
+                const auto &t = model->trace(row);
+                if (!t.style.visible)
+                    continue;
+                const Range r = decimate(t, graph, left, right, sx, m_indices);
+                allLow = std::min(allLow, r.low);
+                allHigh = std::max(allHigh, r.high);
+            }
+            sharedRange = (std::isfinite(allLow) && allHigh > allLow)
+                ? Range{allLow, allHigh} : Range{-1.0, 1.0};
+        }
+        m_lastLow = sharedRange->low;
+        m_lastHigh = sharedRange->high;
+        if (painter) {
+            const QColor axisColor = (!m_manualY && primary >= 0)
+                ? model->trace(primary).style.color : axis;
+            drawAxisLabels(*painter, axisColor, graph, *sharedRange);
         }
     }
 
     const double trackHeight = m_stacked && count ? std::max(88.0, graph.height() / count) : graph.height();
     int track = 0;
-    int cursorRow = primary;
+    int cursorRow = primary >= 0 ? primary : firstVisible;
     for (int row : rows) {
         const auto &t = model->trace(row);
         if (!t.style.visible)
@@ -582,7 +657,8 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
                     cursorRow = row;
             }
         }
-        appendTrace(root->traces->vertices, t, area, plotRange, left, sx, m_indices, m_stacked || row == primary);
+        appendTrace(root->traces->vertices, t, area, plotRange, left, sx, m_indices,
+                    m_stacked || primary < 0 || row == primary);
     }
 
     root->lines->upload();

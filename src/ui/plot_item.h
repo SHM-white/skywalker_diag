@@ -18,6 +18,7 @@ class PlotItem : public QQuickItem {
     Q_PROPERTY(qreal verticalOffset READ verticalOffset WRITE setVerticalOffset NOTIFY scaleChanged)
     Q_PROPERTY(int focusRow READ focusRow WRITE setFocusRow NOTIFY scaleChanged)
     Q_PROPERTY(bool replay READ replay WRITE setReplay NOTIFY scaleChanged)
+    Q_PROPERTY(bool customZoom READ customZoom NOTIFY scaleChanged)
 public:
     explicit PlotItem(QQuickItem *parent = nullptr);
     CatalogModel *catalog() const { return m_catalog.data(); }
@@ -26,6 +27,11 @@ public:
     qreal verticalOffset() const { return m_offset; }
     int focusRow() const { return m_focus; }
     bool replay() const { return m_replay; }
+    bool customZoom() const { return m_manualY; }
+
+    Q_INVOKABLE void zoomY(qreal factor, qreal normY = 0.5);
+    Q_INVOKABLE void panY(qreal deltaPixels);
+    Q_INVOKABLE void resetZoom();
 
     void setCatalog(CatalogModel *model);
     void setSeconds(int seconds);
@@ -62,4 +68,9 @@ private:
     qreal m_offset = 0;
     int m_focus = -1;
     bool m_replay = false;
+    bool m_manualY = false;
+    double m_manualLow = -1.0;
+    double m_manualHigh = 1.0;
+    double m_lastLow = -1.0;
+    double m_lastHigh = 1.0;
 };
