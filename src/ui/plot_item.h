@@ -2,11 +2,14 @@
 
 #include "model/catalog_model.h"
 
+#include <QElapsedTimer>
 #include <QPointer>
-#include <QQuickPaintedItem>
+#include <QQuickItem>
+#include <QSize>
 #include <QtQml/qqmlregistration.h>
+#include <vector>
 
-class PlotItem : public QQuickPaintedItem {
+class PlotItem : public QQuickItem {
     Q_OBJECT
     QML_NAMED_ELEMENT(TracePlot)
     Q_PROPERTY(CatalogModel *catalog READ catalog WRITE setCatalog NOTIFY catalogChanged)
@@ -30,19 +33,29 @@ public:
     void setVerticalOffset(qreal offset);
     void setFocusRow(int row);
     void setReplay(bool replay);
-    void paint(QPainter *painter) override;
 
 signals:
     void catalogChanged();
     void scaleChanged();
 
 protected:
+    QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;
+    void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
+    void itemChange(ItemChange change, const ItemChangeData &data) override;
     void hoverMoveEvent(QHoverEvent *event) override;
     void hoverLeaveEvent(QHoverEvent *event) override;
 
 private:
+    void invalidateOverlay();
+
     QPointer<CatalogModel> m_catalog;
     QMetaObject::Connection m_updates;
+    QMetaObject::Connection m_summary;
+    std::vector<int> m_indices;
+    QElapsedTimer m_overlayTimer;
+    bool m_overlayDirty = true;
+    QSize m_overlaySize;
+    qreal m_overlayDpr = 0;
     QPointF m_hover{-1, -1};
     int m_seconds = 10;
     bool m_stacked = false;

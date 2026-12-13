@@ -1,6 +1,15 @@
 name: Build
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      allow_release_signing:
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -19,9 +28,13 @@ jobs:
           - platform: Linux x64
             runner: ubuntu-24.04
             qt_arch: linux_gcc_64
+            artifact_name: skywalker-diag-linux-x64
+            archive_file: skywalker-diag-linux-x64.tar.gz
           - platform: macOS arm64
             runner: macos-15
             qt_arch: clang_64
+            artifact_name: skywalker-diag-macos-arm64
+            archive_file: skywalker-diag-macos-arm64.zip
     steps:
       - uses: actions/checkout@v6
         with:
@@ -42,6 +55,25 @@ jobs:
 
       - name: Build
         run: cmake --build build --config Release --parallel 2
+
+      - name: Install and package
+        run: |
+          cmake --install build --config Release --prefix "$GITHUB_WORKSPACE/dist"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            test -s dist/bin/skywalker_diag
+            tar -C dist -czf "${{ matrix.archive_file }}" .
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            test -s dist/skywalker_diag.app/Contents/MacOS/skywalker_diag
+            ditto -c -k --sequesterRsrc --keepParent dist/skywalker_diag.app "${{ matrix.archive_file }}"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.archive_file }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
 
   windows:
     uses: ./.github/workflows/build-windows.yml
@@ -86,8 +118,12 @@ jobs:
 
       - name: Sign APK
         env:
-          KEYSTORE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
-          PASSWORD: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          KEYSTORE: >-
+            ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || inputs.allow_release_signing == true) &&
+              secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          PASSWORD: >-
+            ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || inputs.allow_release_signing == true) &&
+              secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
         run: |
           umask 077
           key="$RUNNER_TEMP/android.p12"
@@ -142,9 +178,15 @@ jobs:
 
       - name: Build and package IPA
         env:
-          P12: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.IOS_P12_BASE64 || '' }}
-          PASSWORD: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.IOS_P12_PASSWORD || '' }}
-          PROFILE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.IOS_PROFILE_BASE64 || '' }}
+          P12: >-
+            ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || inputs.allow_release_signing == true) &&
+              secrets.IOS_P12_BASE64 || '' }}
+          PASSWORD: >-
+            ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || inputs.allow_release_signing == true) &&
+              secrets.IOS_P12_PASSWORD || '' }}
+          PROFILE: >-
+            ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || inputs.allow_release_signing == true) &&
+              secrets.IOS_PROFILE_BASE64 || '' }}
         run: |
           variant=unsigned
           options=(-destination 'generic/platform=iOS')

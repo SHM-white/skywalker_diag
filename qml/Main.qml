@@ -15,8 +15,14 @@ ApplicationWindow {
     palette.windowText: Theme.text
     palette.text: Theme.text
     palette.base: Theme.field
+    palette.alternateBase: Theme.rail
     palette.button: Theme.raised
     palette.buttonText: Theme.text
+    palette.light: Theme.raised
+    palette.midlight: Theme.hover
+    palette.mid: Theme.line
+    palette.dark: Theme.subtle
+    palette.shadow: "#050a10"
     palette.highlight: Theme.accent
     palette.highlightedText: Theme.darkText
     palette.toolTipBase: Theme.raised

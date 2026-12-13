@@ -28,9 +28,10 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: git check-ref-format "refs/tags/$RELEASE_TAG"
 
-      - name: Find the latest Windows package for this commit
+      - name: Find the latest complete build for this commit
         id: cache
         continue-on-error: true
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -39,25 +40,36 @@ jobs:
             --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | .id')
           while read -r run_id; do
             [[ -n "$run_id" ]] || continue
-            artifact_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" \
-              -f name=skywalker-diag-windows-x64 --jq '.artifacts[] | select(.expired == false) | .id')
-            if [[ -n "$artifact_id" ]]; then
+            if gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" |
+              jq -se '
+                [.[].artifacts[] | select(.expired == false) | .name] as $available |
+                ([
+                  "skywalker-diag-windows-x64",
+                  "skywalker-diag-linux-x64",
+                  "skywalker-diag-macos-arm64",
+                  "skywalker-diag-android-arm64-v8a",
+                  "skywalker-diag-ios-arm64"
+                ] - $available) == []
+              ' > /dev/null; then
               printf 'run_id=%s\n' "$run_id" >> "$GITHUB_OUTPUT"
               break
             fi
           done <<< "$run_ids"
 
-  build_windows:
+  build_all:
     needs: prepare
     if: needs.prepare.outputs.cached_run == ''
-    uses: ./.github/workflows/build-windows.yml
+    uses: ./.github/workflows/build.yml
+    with:
+      allow_release_signing: true
+    secrets: inherit
 
   publish:
-    needs: [prepare, build_windows]
+    needs: [prepare, build_all]
     if: >-
       ${{ !cancelled() && needs.prepare.result == 'success' &&
-        (needs.build_windows.result == 'success' ||
-          (needs.build_windows.result == 'skipped' && needs.prepare.outputs.cached_run != '')) }}
+        (needs.build_all.result == 'success' ||
+          (needs.build_all.result == 'skipped' && needs.prepare.outputs.cached_run != '')) }}
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -74,7 +86,60 @@ jobs:
           name: skywalker-diag-windows-x64
           github-token: ${{ github.token }}
           run-id: ${{ needs.prepare.outputs.cached_run || github.run_id }}
-          path: ${{ runner.temp }}/windows-package
+          path: ${{ runner.temp }}/release-artifacts/windows
+
+      - name: Download Linux package
+        uses: actions/download-artifact@v8
+        with:
+          name: skywalker-diag-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.prepare.outputs.cached_run || github.run_id }}
+          path: ${{ runner.temp }}/release-artifacts/linux
+
+      - name: Download macOS package
+        uses: actions/download-artifact@v8
+        with:
+          name: skywalker-diag-macos-arm64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.prepare.outputs.cached_run || github.run_id }}
+          path: ${{ runner.temp }}/release-artifacts/macos
+
+      - name: Download Android package
+        uses: actions/download-artifact@v8
+        with:
+          name: skywalker-diag-android-arm64-v8a
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.prepare.outputs.cached_run || github.run_id }}
+          path: ${{ runner.temp }}/release-artifacts/android
+
+      - name: Download iOS package
+        uses: actions/download-artifact@v8
+        with:
+          name: skywalker-diag-ios-arm64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.prepare.outputs.cached_run || github.run_id }}
+          path: ${{ runner.temp }}/release-artifacts/ios
+
+      - name: Assemble and verify release assets
+        run: |
+          assets="$RUNNER_TEMP/release-assets"
+          mkdir "$assets"
+          cd "$RUNNER_TEMP/release-artifacts"
+          (
+            cd windows
+            test -s bin/skywalker_diag.exe
+            zip -qr "$assets/skywalker-diag-windows-x64.zip" .
+          )
+          cp linux/skywalker-diag-linux-x64.tar.gz "$assets/"
+          cp macos/skywalker-diag-macos-arm64.zip "$assets/"
+          cp android/skywalker-diag-android-arm64-v8a-*.apk "$assets/"
+          cp ios/skywalker-diag-ios-arm64-*.ipa "$assets/"
+
+          test -s "$assets/skywalker-diag-windows-x64.zip"
+          test -s "$assets/skywalker-diag-linux-x64.tar.gz"
+          test -s "$assets/skywalker-diag-macos-arm64.zip"
+          test -s "$assets"/skywalker-diag-android-arm64-v8a-*.apk
+          test -s "$assets"/skywalker-diag-ios-arm64-*.ipa
 
       - name: Publish GitHub Release
         env:
@@ -89,11 +154,5 @@ jobs:
               exit 1
             fi
           fi
-          release_asset="$RUNNER_TEMP/skywalker-diag-windows-x64.zip"
-          (
-            cd "$RUNNER_TEMP/windows-package"
-            test -s bin/skywalker_diag.exe
-            zip -qr "$release_asset" .
-          )
           gh release create --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes -- \
-            "$RELEASE_TAG" "$release_asset"
+            "$RELEASE_TAG" "$RUNNER_TEMP/release-assets"/*
