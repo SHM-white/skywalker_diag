@@ -62,7 +62,7 @@ Flickable {
                         ActionButton {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            text: "桌面串口"
+                            text: Theme.mobile ? "USB 串口" : "桌面串口"
                             enabled: Backend.serialAvailable && (!page.busy || !page.mock)
                             checked: !page.mock
                             onClicked: Backend.setMock(false)

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Standard USB CDC-ACM (DAPLink, STM32 VCP, CH343/CH9102/CH342 CDC, etc.) -->
+    <usb-device class="2" subclass="2" />
+    <!-- WCH CH34x / CH910x family -->
+    <usb-device vendor-id="6790" />
+    <!-- ARM DAPLink -->
+    <usb-device vendor-id="3368" />
+    <!-- STMicroelectronics VCP / ST-Link -->
+    <usb-device vendor-id="1155" />
+</resources>

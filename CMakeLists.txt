@@ -36,6 +36,10 @@ if(NOT ANDROID AND NOT IOS)
         src/transport/serial_transport.h src/transport/serial_transport.cpp)
     target_compile_definitions(skywalker_diag PRIVATE SKYWALKER_SERIAL=1)
     target_link_libraries(skywalker_diag PRIVATE Qt6::SerialPort)
+elseif(ANDROID)
+    target_sources(skywalker_diag PRIVATE
+        src/transport/serial_transport.h src/transport/android_serial_transport.cpp)
+    target_compile_definitions(skywalker_diag PRIVATE SKYWALKER_SERIAL=1)
 endif()
 
 set(qml_files

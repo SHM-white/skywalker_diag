@@ -18,6 +18,8 @@ SerialTransport::SerialTransport(const QString &port, int baud, QObject *parent)
     });
 }
 
+SerialTransport::~SerialTransport() = default;
+
 QStringList SerialTransport::ports()
 {
     QStringList names;
