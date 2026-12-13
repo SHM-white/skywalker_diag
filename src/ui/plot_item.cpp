@@ -539,10 +539,16 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     const auto &rows = model->activeRows();
     const int count = model->visibleCount();
     int primary = -1;
+    std::optional<Range> sharedRange;
     if (!m_stacked) {
         for (int row : rows) {
             if (model->trace(row).style.visible && (primary < 0 || row == m_focus))
                 primary = row;
+        }
+        if (primary >= 0) {
+            sharedRange = decimate(model->trace(primary), graph, left, right, sx, m_indices);
+            if (painter)
+                drawAxisLabels(*painter, model->trace(primary), graph, *sharedRange);
         }
     }
 
@@ -562,6 +568,7 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         }
 
         const Range range = decimate(t, area, left, right, sx, m_indices);
+        const Range plotRange = (!m_stacked && sharedRange) ? *sharedRange : range;
         if (m_stacked) {
             const double center = area.center().y();
             const double divider = area.bottom() + 7;
@@ -574,10 +581,8 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
                 if (area.contains(m_hover))
                     cursorRow = row;
             }
-        } else if (painter && row == primary) {
-            drawAxisLabels(*painter, t, area, range);
         }
-        appendTrace(root->traces->vertices, t, area, range, left, sx, m_indices, m_stacked || row == primary);
+        appendTrace(root->traces->vertices, t, area, plotRange, left, sx, m_indices, m_stacked || row == primary);
     }
 
     root->lines->upload();

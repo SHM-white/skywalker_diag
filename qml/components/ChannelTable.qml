@@ -16,6 +16,20 @@ Panel {
     readonly property int maxWidth: 40
     readonly property int targetWidth: 54
     readonly property int actualWidth: 36
+    readonly property bool hasFilter: table.catalog.filterText.trim().length > 0
+    readonly property bool allFilteredSelected: table.catalog.filteredSelectableCount > 0
+                                                && table.catalog.filteredSelectedCount === table.catalog.filteredSelectableCount
+    readonly property var quickFilters: [
+        { label: "云台", query: "云台", hint: "匹配 gimbal / bigyaw / dual_yaw" },
+        { label: "Pitch", query: "pitch", hint: "匹配所有 pitch 相关变量" },
+        { label: "Yaw", query: "yaw", hint: "匹配所有 yaw / bigyaw / dual_yaw" },
+        { label: "底盘", query: "底盘", hint: "匹配 chassis / carrier" },
+        { label: "舵轮", query: "舵轮", hint: "匹配 swerve / steer / wheel / drive" },
+        { label: "电机", query: "电机", hint: "匹配 motor 电流 / 转速 / 温度" },
+        { label: "发射", query: "发射", hint: "匹配 shooter / fric / dial" },
+        { label: "IMU", query: "imu", hint: "匹配 imu / head_imu" },
+        { label: "链路", query: "链路", hint: "匹配 link / peer / vision" }
+    ]
 
     TraceSettings { id: editor }
     ColumnLayout {
@@ -33,7 +47,12 @@ Panel {
                 font.weight: Font.DemiBold
                 font.pixelSize: 16
             }
-            Label { text: String(table.catalog.count); color: Theme.subtle; font.family: Theme.mono }
+            Label {
+                text: table.hasFilter ? (table.catalog.filteredCount + " / " + table.catalog.count)
+                                      : String(table.catalog.count)
+                color: table.hasFilter ? Theme.accent : Theme.subtle
+                font.family: Theme.mono
+            }
             Item { Layout.fillWidth: true }
             Label { text: "已选 " + table.catalog.selectedCount + " 路"; color: Theme.accent }
             ActionButton { visible: table.singlePane; text: "看曲线"; onClicked: table.showPlot() }
@@ -42,22 +61,100 @@ Panel {
             Layout.fillWidth: true
             Layout.leftMargin: table.side
             Layout.rightMargin: table.side
-            Layout.bottomMargin: table.shortView ? 2 : 12
+            Layout.bottomMargin: 8
+            spacing: 6
+            Field {
+                id: searchField
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.mobile ? 40 : 32
+                placeholderText: "搜索变量（云台 / pitch / 舵轮，支持空格与 |）"
+                text: table.catalog.filterText
+                Accessible.name: "搜索变量"
+                onTextChanged: {
+                    if (table.catalog.filterText !== text)
+                        table.catalog.filterText = text
+                }
+            }
+            ActionButton {
+                compact: true
+                visible: table.hasFilter
+                text: "×"
+                implicitWidth: Theme.mobile ? 40 : 32
+                hint: "清除检索条件"
+                onClicked: table.catalog.filterText = ""
+            }
+        }
+        Flow {
+            visible: !table.shortView
+            Layout.fillWidth: true
+            Layout.leftMargin: table.side
+            Layout.rightMargin: table.side
+            Layout.bottomMargin: 8
+            spacing: 6
+            Repeater {
+                model: table.quickFilters
+                delegate: ActionButton {
+                    required property var modelData
+                    readonly property bool activeChip: table.catalog.filterText.trim().toLowerCase()
+                                                       === modelData.query.toLowerCase()
+                    compact: true
+                    implicitHeight: Theme.mobile ? 34 : 26
+                    leftPadding: 8
+                    rightPadding: 8
+                    checked: activeChip
+                    text: modelData.label
+                    hint: modelData.hint
+                    onClicked: table.catalog.filterText = activeChip ? "" : modelData.query
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: table.side
+            Layout.rightMargin: table.side
+            Layout.bottomMargin: table.shortView ? 2 : 10
             enabled: table.editable
             spacing: 6
             ActionButton {
+                visible: !table.hasFilter
                 compact: true
                 text: "前 8 路"
-                hint: "前 8 路设为 100 Hz，受各通道上限约束"
+                hint: "前 8 路按推荐频率勾选"
                 onClicked: table.catalog.preset(8)
             }
             ActionButton {
+                visible: !table.hasFilter
                 compact: true
                 text: "全选"
-                hint: "所有可订阅变量设为 100 Hz，受各通道上限约束"
+                hint: "所有可订阅变量按推荐频率勾选"
                 onClicked: table.catalog.preset(-1)
             }
+            ActionButton {
+                visible: table.hasFilter
+                compact: true
+                enabled: table.editable && table.catalog.filteredSelectableCount > 0
+                checked: table.allFilteredSelected
+                text: table.allFilteredSelected
+                      ? ("关闭匹配 (" + table.catalog.filteredSelectableCount + ")")
+                      : ("开启匹配 (" + table.catalog.filteredSelectableCount + ")")
+                hint: "一键开启或关闭当前检索结果中的所有变量"
+                onClicked: table.catalog.toggleFilteredSelected()
+            }
+            ActionButton {
+                visible: table.hasFilter
+                compact: true
+                enabled: table.editable && table.catalog.filteredSelectableCount > 0
+                text: "仅选匹配"
+                hint: "取消其他变量，仅勾选当前检索结果"
+                onClicked: table.catalog.selectOnlyFiltered()
+            }
             ActionButton { compact: true; text: "清空"; onClicked: table.catalog.preset(0) }
+            ActionButton {
+                compact: true
+                text: "推荐频率"
+                hint: "按变量重要程度重置目标频率（核心 100 / 次要 50 / 辅助 20 / 状态 10 Hz）"
+                onClicked: table.catalog.applyDefaultRates()
+            }
             Item { Layout.fillWidth: true }
             Label { text: table.width < 355 ? "Hz" : "频率单位  Hz"; color: Theme.subtle; font.pixelSize: 11 }
         }
@@ -107,11 +204,12 @@ Panel {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: table.catalog
+            model: table.catalog.filteredModel
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
                 id: row
+                required property int index
                 required property int sourceRow
                 required property int sourceIndex
                 required property string channelName
@@ -125,7 +223,7 @@ Panel {
                 readonly property bool pending: (chosen ? rateHz : 0) !== activeHz
                 width: rows.width
                 height: table.compact ? 53 : 44
-                color: rowHover.hovered ? Theme.raised : sourceRow % 2 ? "#101c29" : "transparent"
+                color: rowHover.hovered ? Theme.raised : index % 2 ? "#101c29" : "transparent"
                 HoverHandler { id: rowHover }
                 RowLayout {
                     anchors.fill: parent
@@ -252,7 +350,7 @@ Panel {
             Label {
                 visible: rows.count === 0
                 anchors.centerIn: parent
-                text: "设备未列出变量"
+                text: table.hasFilter ? "没有匹配的变量" : "设备未列出变量"
                 color: Theme.subtle
             }
         }

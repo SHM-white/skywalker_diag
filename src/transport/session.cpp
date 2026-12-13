@@ -155,10 +155,19 @@ void Session::open()
     };
     if (m_mock) {
         startClient();
-    } else if (!m_transport->write(QByteArrayLiteral("mode=sirinlink\n"))) {
-        failure(QStringLiteral("SirinLink 引导命令发送失败"));
     } else {
-        QTimer::singleShot(50, Qt::PreciseTimer, this, startClient);
+        // Give USB-UART bridges (CH340 / DAPLink) a brief settle window after
+        // opening the port, then send a single newline-prefixed mode command
+        // (the leading newline flushes any partial ASCII line left by a prior
+        // binary frame) before starting SirinLink HELLO.
+        const auto epoch = m_epoch;
+        QTimer::singleShot(40, Qt::PreciseTimer, this, [this, epoch] {
+            if (m_wanted && epoch == m_epoch && m_transport) {
+                if (!m_transport->write(QByteArrayLiteral("\nmode=sirinlink\n")))
+                    failure(QStringLiteral("SirinLink 引导命令发送失败"));
+            }
+        });
+        QTimer::singleShot(110, Qt::PreciseTimer, this, startClient);
     }
 }
 

@@ -6,6 +6,127 @@
 #include <limits>
 #include <utility>
 
+namespace {
+QString expandAlias(const QString &token)
+{
+    const QString lower = token.toLower();
+    if (lower == QStringLiteral("云台"))
+        return QStringLiteral("gimbal|bigyaw|dual_yaw");
+    if (lower == QStringLiteral("底盘"))
+        return QStringLiteral("chassis|carrier");
+    if (lower == QStringLiteral("舵轮"))
+        return QStringLiteral("swerve|steer|wheel|drive");
+    if (lower == QStringLiteral("电机"))
+        return QStringLiteral("motor");
+    if (lower == QStringLiteral("发射") || lower == QStringLiteral("拨盘") || lower == QStringLiteral("摩擦轮"))
+        return QStringLiteral("shooter|fric|dial");
+    if (lower == QStringLiteral("视觉"))
+        return QStringLiteral("vision");
+    if (lower == QStringLiteral("陀螺仪"))
+        return QStringLiteral("imu|head_imu");
+    if (lower == QStringLiteral("大yaw"))
+        return QStringLiteral("bigyaw");
+    if (lower == QStringLiteral("双yaw"))
+        return QStringLiteral("dual_yaw");
+    if (lower == QStringLiteral("链路"))
+        return QStringLiteral("link|peer");
+    return lower;
+}
+
+int defaultRateFor(const sl::Channel &c)
+{
+    const int maxValid = int(c.maxHz / 5) * 5;
+    if (maxValid < 5)
+        return 5;
+    const QString name = c.name.toLower();
+    int desired = 50;
+    // Low-frequency status / fault / temperature / link counters -> 10 Hz
+    if (c.type == sl::Type::Bool
+        || name.startsWith(QStringLiteral("link."))
+        || name.endsWith(QStringLiteral(".mode"))
+        || name.endsWith(QStringLiteral(".state"))
+        || name.endsWith(QStringLiteral(".source"))
+        || name.endsWith(QStringLiteral(".reason"))
+        || name.endsWith(QStringLiteral(".error"))
+        || name.endsWith(QStringLiteral(".online"))
+        || name.endsWith(QStringLiteral("_temp"))
+        || name.endsWith(QStringLiteral(".temp"))) {
+        desired = 10;
+    } else if (name.endsWith(QStringLiteral(".dt_us"))
+               || name.endsWith(QStringLiteral(".flags"))
+               || name.endsWith(QStringLiteral(".events"))
+               || name.startsWith(QStringLiteral("vision."))) {
+        // Timing / bitmask / vision status -> 20 Hz
+        desired = 20;
+    } else if (name == QStringLiteral("gimbal.yaw_angle")
+               || name == QStringLiteral("gimbal.yaw_target")
+               || name == QStringLiteral("gimbal.yaw_rate")
+               || name == QStringLiteral("gimbal.pitch_angle")
+               || name == QStringLiteral("gimbal.pitch_target")
+               || name == QStringLiteral("gimbal.pitch_rate")
+               || name == QStringLiteral("gimbal.yaw_effort")
+               || name == QStringLiteral("gimbal.pitch_effort")
+               || name == QStringLiteral("motor.yaw_current")
+               || name == QStringLiteral("motor.pitch_torque")) {
+        // Core closed-loop control signals -> 100 Hz
+        desired = 100;
+    } else {
+        // Secondary inner-loop / velocity / bigyaw / dual_yaw / carrier / imu / shooter -> 50 Hz
+        desired = 50;
+    }
+    return std::clamp(desired, 5, maxValid);
+}
+
+QList<QStringList> parseFilterGroups(const QString &text)
+{
+    QList<QStringList> groups;
+    const auto terms = text.trimmed().split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    for (const auto &rawTerm : terms) {
+        const auto parts = rawTerm.split(QRegularExpression(QStringLiteral("[|,，]")), Qt::SkipEmptyParts);
+        QStringList alternatives;
+        for (const auto &part : parts) {
+            const auto expanded = expandAlias(part.trimmed());
+            const auto expandedParts = expanded.split(QLatin1Char('|'), Qt::SkipEmptyParts);
+            for (const auto &item : expandedParts) {
+                if (!alternatives.contains(item))
+                    alternatives.append(item);
+            }
+        }
+        if (!alternatives.isEmpty())
+            groups.append(std::move(alternatives));
+    }
+    return groups;
+}
+
+class CatalogFilterProxy final : public QSortFilterProxyModel {
+public:
+    explicit CatalogFilterProxy(CatalogModel *model)
+        : QSortFilterProxyModel(model), m_model(model)
+    {
+        setSourceModel(model);
+    }
+
+    void refresh()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+        beginFilterChange();
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+        invalidateFilter();
+#endif
+    }
+
+protected:
+    bool filterAcceptsRow(int sourceRow, const QModelIndex &) const override
+    {
+        return m_model->matchesFilter(sourceRow);
+    }
+
+private:
+    CatalogModel *m_model;
+};
+} // namespace
+
 void History::reset(int rate)
 {
     m_head = 0;
@@ -40,12 +161,46 @@ int History::lowerBound(qint64 timeUs) const
 }
 
 CatalogModel::CatalogModel(QObject *parent)
-    : QAbstractListModel(parent), m_proxy(new QSortFilterProxyModel(this))
+    : QAbstractListModel(parent), m_proxy(new QSortFilterProxyModel(this)),
+      m_filterProxy(new CatalogFilterProxy(this))
 {
     m_proxy->setSourceModel(this);
     m_proxy->setFilterRole(ActiveRole);
     m_proxy->setFilterRegularExpression(QRegularExpression(QStringLiteral("^1$")));
     m_valuesTimer.start();
+}
+
+void CatalogModel::setFilterText(const QString &text)
+{
+    if (m_filterText == text)
+        return;
+    m_filterText = text;
+    m_filterGroups = parseFilterGroups(text);
+    static_cast<CatalogFilterProxy *>(m_filterProxy)->refresh();
+    recalculate();
+}
+
+bool CatalogModel::matchesFilter(int row) const
+{
+    if (!validRow(row))
+        return false;
+    if (m_filterGroups.isEmpty())
+        return true;
+    const auto &c = trace(row).channel;
+    const QString name = c.name.toLower();
+    const QString unit = c.unit.toLower();
+    for (const auto &alternatives : m_filterGroups) {
+        bool matched = false;
+        for (const auto &needle : alternatives) {
+            if (name.contains(needle) || unit.contains(needle)) {
+                matched = true;
+                break;
+            }
+        }
+        if (!matched)
+            return false;
+    }
+    return true;
 }
 
 int CatalogModel::rowCount(const QModelIndex &parent) const
@@ -120,7 +275,7 @@ void CatalogModel::setDefaults(Trace &t, int row, const TraceStyles &styles)
     TraceStyle style;
     style.color = ViewConfig::palette(row);
     style.selected = c.currentHz > 0;
-    style.rate = c.currentHz ? c.currentHz : std::clamp(int(c.maxHz / 5) * 5, 5, 100);
+    style.rate = c.currentHz ? c.currentHz : defaultRateFor(c);
     if (c.type == sl::Type::Bool) {
         style.automatic = false;
         style.low = -0.2;
@@ -210,12 +365,21 @@ sl::Rates CatalogModel::desiredRates() const
 void CatalogModel::recalculate()
 {
     m_selected = m_total = m_activeTotal = m_visible = 0;
+    m_filteredCount = m_filteredSelectableCount = m_filteredSelectedCount = 0;
     qint64 itemBytes = 0;
     m_pending = false;
     m_rateError.clear();
     m_activeRows.clear();
     for (int row = 0; row < rowCountValue(); ++row) {
         const auto &t = trace(row);
+        if (matchesFilter(row)) {
+            ++m_filteredCount;
+            if (t.channel.maxHz >= 5) {
+                ++m_filteredSelectableCount;
+                if (t.style.selected)
+                    ++m_filteredSelectedCount;
+            }
+        }
         if (t.active) {
             m_activeRows.append(row);
             m_activeTotal += t.channel.currentHz;
@@ -242,6 +406,7 @@ void CatalogModel::recalculate()
     else if (!m_replay && m_total > sl::TotalRate)
         m_rateError = QStringLiteral("合计超过 8000 标量/秒");
     emit summaryChanged();
+    emit filterChanged();
 }
 
 void CatalogModel::append(const sl::Samples &samples)
@@ -335,12 +500,89 @@ void CatalogModel::preset(int count)
         t.style.selected = t.channel.maxHz >= 5 && (count < 0 || chosen < count);
         if (t.style.selected) {
             ++chosen;
-            t.style.rate = std::min(100, int(t.channel.maxHz / 5) * 5);
+            t.style.rate = defaultRateFor(t.channel);
             t.style.visible = true;
         }
     }
     if (rowCountValue())
         emit dataChanged(index(0), index(rowCountValue() - 1), {SelectedRole, RateRole, VisibleRole});
+    recalculate();
+    emit preferencesChanged();
+    emit frameChanged();
+}
+
+void CatalogModel::applyDefaultRates()
+{
+    if (m_replay || !rowCountValue())
+        return;
+    bool anyChanged = false;
+    for (auto &t : m_rows) {
+        if (t.channel.maxHz < 5)
+            continue;
+        const int next = defaultRateFor(t.channel);
+        if (t.style.rate != next) {
+            t.style.rate = next;
+            anyChanged = true;
+        }
+    }
+    if (!anyChanged)
+        return;
+    emit dataChanged(index(0), index(rowCountValue() - 1), {RateRole});
+    recalculate();
+    emit preferencesChanged();
+    emit frameChanged();
+}
+
+void CatalogModel::setFilteredSelected(bool selected)
+{
+    if (m_replay || !rowCountValue())
+        return;
+    bool anyChanged = false;
+    for (int row = 0; row < rowCountValue(); ++row) {
+        if (!matchesFilter(row))
+            continue;
+        auto &t = m_rows[size_t(row)];
+        const bool next = selected && t.channel.maxHz >= 5;
+        if (t.style.selected != next) {
+            t.style.selected = next;
+            anyChanged = true;
+        }
+        if (next) {
+            if (!sl::validRate(t.style.rate, t.channel.maxHz))
+                t.style.rate = defaultRateFor(t.channel);
+            t.style.visible = true;
+        }
+    }
+    if (!anyChanged)
+        return;
+    emit dataChanged(index(0), index(rowCountValue() - 1), {SelectedRole, RateRole, VisibleRole});
+    recalculate();
+    emit preferencesChanged();
+    emit frameChanged();
+}
+
+void CatalogModel::toggleFilteredSelected()
+{
+    if (m_replay || m_filteredSelectableCount == 0)
+        return;
+    setFilteredSelected(m_filteredSelectedCount < m_filteredSelectableCount);
+}
+
+void CatalogModel::selectOnlyFiltered()
+{
+    if (m_replay || !rowCountValue())
+        return;
+    for (int row = 0; row < rowCountValue(); ++row) {
+        auto &t = m_rows[size_t(row)];
+        const bool next = matchesFilter(row) && t.channel.maxHz >= 5;
+        t.style.selected = next;
+        if (next) {
+            if (!sl::validRate(t.style.rate, t.channel.maxHz))
+                t.style.rate = defaultRateFor(t.channel);
+            t.style.visible = true;
+        }
+    }
+    emit dataChanged(index(0), index(rowCountValue() - 1), {SelectedRole, RateRole, VisibleRole});
     recalculate();
     emit preferencesChanged();
     emit frameChanged();
@@ -387,4 +629,25 @@ void CatalogModel::toggleTrace(int row)
     auto &style = m_rows[size_t(row)].style;
     style.visible = !style.visible;
     changed(row, {VisibleRole});
+}
+
+void CatalogModel::setAllTracesVisible(bool visible)
+{
+    if (!rowCountValue())
+        return;
+    bool anyChanged = false;
+    for (auto &t : m_rows) {
+        if (!t.active)
+            continue;
+        if (t.style.visible != visible) {
+            t.style.visible = visible;
+            anyChanged = true;
+        }
+    }
+    if (!anyChanged)
+        return;
+    emit dataChanged(index(0), index(rowCountValue() - 1), {VisibleRole});
+    recalculate();
+    emit preferencesChanged();
+    emit frameChanged();
 }

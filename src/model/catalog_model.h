@@ -53,6 +53,11 @@ class CatalogModel : public QAbstractListModel {
     Q_PROPERTY(bool pendingChanges READ pendingChanges NOTIFY summaryChanged)
     Q_PROPERTY(QString rateError READ rateError NOTIFY summaryChanged)
     Q_PROPERTY(QAbstractItemModel *activeModel READ activeModel CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *filteredModel READ filteredModel CONSTANT)
+    Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterChanged)
+    Q_PROPERTY(int filteredCount READ filteredCount NOTIFY filterChanged)
+    Q_PROPERTY(int filteredSelectableCount READ filteredSelectableCount NOTIFY filterChanged)
+    Q_PROPERTY(int filteredSelectedCount READ filteredSelectedCount NOTIFY filterChanged)
 public:
     enum Role {
         SourceRowRole = Qt::UserRole + 1, SourceIndexRole, NameRole, UnitRole, TypeRole, MaxHzRole,
@@ -75,6 +80,13 @@ public:
     bool pendingChanges() const { return m_pending; }
     QString rateError() const { return m_rateError; }
     QAbstractItemModel *activeModel() const { return m_proxy; }
+    QAbstractItemModel *filteredModel() const { return m_filterProxy; }
+    QString filterText() const { return m_filterText; }
+    void setFilterText(const QString &text);
+    int filteredCount() const { return m_filteredCount; }
+    int filteredSelectableCount() const { return m_filteredSelectableCount; }
+    int filteredSelectedCount() const { return m_filteredSelectedCount; }
+    bool matchesFilter(int row) const;
 
     void populate(const sl::Channels &channels, const TraceStyles &styles, bool replay = false);
     void applyStyles(const TraceStyles &styles);
@@ -88,10 +100,15 @@ public:
     Q_INVOKABLE void choose(int row, bool selected);
     Q_INVOKABLE bool changeRate(int row, const QString &text);
     Q_INVOKABLE void preset(int count);
+    Q_INVOKABLE void applyDefaultRates();
+    Q_INVOKABLE void setFilteredSelected(bool selected);
+    Q_INVOKABLE void toggleFilteredSelected();
+    Q_INVOKABLE void selectOnlyFiltered();
     Q_INVOKABLE QVariantMap settings(int row) const;
     Q_INVOKABLE bool setStyle(int row, const QString &color, bool automatic,
                               const QString &low, const QString &high);
     Q_INVOKABLE void toggleTrace(int row);
+    Q_INVOKABLE void setAllTracesVisible(bool visible);
 
     // PlotItem consumes these only during Qt Quick's synchronized paint phase.
     const Trace &trace(int row) const { return m_rows.at(size_t(row)); }
@@ -100,6 +117,7 @@ public:
 
 signals:
     void summaryChanged();
+    void filterChanged();
     void preferencesChanged();
     void problem(const QString &message);
     void frameChanged();
@@ -113,6 +131,12 @@ private:
     void notifyValues();
 
     QSortFilterProxyModel *m_proxy;
+    QSortFilterProxyModel *m_filterProxy;
+    QString m_filterText;
+    QList<QStringList> m_filterGroups;
+    int m_filteredCount = 0;
+    int m_filteredSelectableCount = 0;
+    int m_filteredSelectedCount = 0;
     std::vector<Trace> m_rows;
     QHash<quint16, int> m_byIndex;
     QList<int> m_activeRows;

@@ -48,6 +48,7 @@ bool SerialTransport::open(QString &error)
         close();
         return false;
     }
+    m_port->clear();
     m_online = true;
     return true;
 }

@@ -99,7 +99,7 @@ Panel {
                 anchors.fill: parent
                 visible: view.catalog.visibleCount === 0
                 heading: view.catalog.activeCount ? "曲线已隐藏" : "尚未订阅变量"
-                detail: view.catalog.activeCount ? "点下方数值卡片的色块可重新显示曲线。"
+                detail: view.catalog.activeCount ? "点下方卡片右上角开关或「全显示」可重新显示曲线。"
                         : "勾选变量并应用订阅，或从前 8 路开始。"
                 actionText: view.catalog.activeCount || view.replay || Backend.ratesBusy ? "" : "订阅前 8 路"
                 onActivated: {
@@ -122,11 +122,21 @@ Panel {
             }
             Label {
                 Layout.fillWidth: true
-                text: Backend.view.stacked ? "色块控制显隐，双击数值设置量程"
-                         : "点数值切换左轴，双击设置量程"
+                text: Backend.view.stacked ? "开关控制显隐，双击数值设置量程"
+                         : "开关控制显隐，点卡片以此量统一纵轴，双击设量程"
                 color: Theme.subtle
                 font.pixelSize: 11
                 elide: Text.ElideRight
+            }
+            ActionButton {
+                compact: true
+                implicitHeight: Theme.mobile ? 34 : 26
+                leftPadding: 8
+                rightPadding: 8
+                text: view.catalog.visibleCount === view.catalog.activeCount ? "全隐藏" : "全显示"
+                hint: view.catalog.visibleCount === view.catalog.activeCount
+                      ? "隐藏全部已订阅曲线" : "显示全部已订阅曲线"
+                onClicked: view.catalog.setAllTracesVisible(view.catalog.visibleCount !== view.catalog.activeCount)
             }
             Label {
                 visible: !view.compact && !view.replay
@@ -187,43 +197,98 @@ Panel {
                         anchors.fill: parent
                         anchors.leftMargin: 6
                         anchors.rightMargin: 8
-                        spacing: 5
+                        spacing: 6
                         Button {
-                            id: toggle
-                            Layout.preferredWidth: Theme.mobile ? 32 : 17
+                            id: colorBar
+                            Layout.preferredWidth: Theme.mobile ? 18 : 10
                             Layout.preferredHeight: 42
+                            hoverEnabled: true
                             Accessible.name: (card.traceVisible ? "隐藏 " : "显示 ") + card.channelName
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.NoButton
+                                cursorShape: Qt.PointingHandCursor
+                            }
                             background: Rectangle {
-                                width: 17
                                 color: "transparent"
                                 Rectangle {
                                     anchors.centerIn: parent
-                                    width: toggle.hovered ? 9 : 6
-                                    height: 33
-                                    radius: 3
+                                    width: colorBar.hovered ? 6 : 4
+                                    height: 36
+                                    radius: 2
                                     color: card.traceVisible ? card.traceColor : "transparent"
                                     border.color: card.traceColor
+                                    opacity: card.traceVisible ? 1 : 0.45
                                 }
                             }
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 300
+                            ToolTip.text: card.traceVisible ? "点击隐藏曲线" : "点击显示曲线"
                             onClicked: view.catalog.toggleTrace(card.sourceRow)
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             spacing: 4
-                            opacity: card.traceVisible ? 1 : 0.52
-                            Text {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: card.channelName
-                                textFormat: Text.PlainText
-                                color: Theme.muted
-                                font.family: Theme.mono
-                                font.pixelSize: 12
-                                elide: Text.ElideMiddle
+                                spacing: 4
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: card.channelName
+                                    textFormat: Text.PlainText
+                                    color: Theme.muted
+                                    opacity: card.traceVisible ? 1 : 0.52
+                                    font.family: Theme.mono
+                                    font.pixelSize: 12
+                                    elide: Text.ElideMiddle
+                                    TapHandler {
+                                        onTapped: view.focusRow = card.sourceRow
+                                        onDoubleTapped: editor.configure(view.catalog, card.sourceRow)
+                                    }
+                                }
+                                Button {
+                                    id: visSwitch
+                                    Layout.preferredWidth: Theme.mobile ? 38 : 30
+                                    Layout.preferredHeight: Theme.mobile ? 24 : 18
+                                    hoverEnabled: true
+                                    Accessible.name: (card.traceVisible ? "隐藏 " : "显示 ") + card.channelName
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.NoButton
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    background: Rectangle {
+                                        anchors.centerIn: parent
+                                        width: Theme.mobile ? 34 : 28
+                                        height: Theme.mobile ? 18 : 15
+                                        radius: height / 2
+                                        color: card.traceVisible
+                                               ? Qt.rgba(card.traceColor.r, card.traceColor.g, card.traceColor.b, 0.28)
+                                               : Theme.field
+                                        border.color: card.traceVisible ? card.traceColor
+                                                      : visSwitch.hovered ? Theme.muted : Theme.line
+                                        Rectangle {
+                                            width: parent.height - 5
+                                            height: width
+                                            radius: width / 2
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            x: card.traceVisible ? parent.width - width - 3 : 3
+                                            color: card.traceVisible ? card.traceColor : Theme.subtle
+                                            Behavior on x { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                                        }
+                                    }
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 300
+                                    ToolTip.text: card.traceVisible ? "曲线已开启（点击隐藏）" : "曲线已隐藏（点击显示）"
+                                    onClicked: view.catalog.toggleTrace(card.sourceRow)
+                                }
                             }
                             RowLayout {
+                                Layout.fillWidth: true
                                 spacing: 4
+                                opacity: card.traceVisible ? 1 : 0.52
                                 Text {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
@@ -242,10 +307,10 @@ Panel {
                                     font.pixelSize: 11
                                     elide: Text.ElideRight
                                 }
-                            }
-                            TapHandler {
-                                onTapped: view.focusRow = card.sourceRow
-                                onDoubleTapped: editor.configure(view.catalog, card.sourceRow)
+                                TapHandler {
+                                    onTapped: view.focusRow = card.sourceRow
+                                    onDoubleTapped: editor.configure(view.catalog, card.sourceRow)
+                                }
                             }
                         }
                     }
