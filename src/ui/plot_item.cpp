@@ -42,28 +42,70 @@ public:
         setMaterial(&m_material);
     }
 
-    void upload()
+    void uploadRange(const Vertex *data, int count)
     {
         // Qt 6.5–6.8 tie vertex count to allocation. Leave a little room for
         // fluctuating sample counts and collapse unused triangles to a point.
-        const int count = int(vertices.size());
         const int capacity = m_geometry.vertexCount();
+        if (count == 0) {
+            if (capacity != 0) {
+                m_geometry.allocate(0);
+                markDirty(DirtyGeometry);
+            }
+            return;
+        }
         if (count > capacity || count < capacity - capacity / 8)
             m_geometry.allocate(count + (count / 96) * 6);
-        if (count) {
-            auto *out = m_geometry.vertexDataAsColoredPoint2D();
-            std::copy(vertices.begin(), vertices.end(), out);
-            std::fill(out + count, out + m_geometry.vertexCount(), Vertex{});
-        }
+        auto *out = m_geometry.vertexDataAsColoredPoint2D();
+        std::copy(data, data + count, out);
+        std::fill(out + count, out + m_geometry.vertexCount(), Vertex{});
         markDirty(DirtyGeometry);
+    }
+
+    void upload()
+    {
+        uploadRange(vertices.data(), int(vertices.size()));
         vertices.clear();
     }
 
     Vertices vertices;
 
 private:
-    QSGGeometry m_geometry{QSGGeometry::defaultAttributes_ColoredPoint2D(), 0};
+    QSGGeometry m_geometry{QSGGeometry::defaultAttributes_ColoredPoint2D(), 0, 0,
+                           QSGGeometry::UnsignedIntType};
     QSGVertexColorMaterial m_material;
+};
+
+class TraceBatches : public QSGNode {
+public:
+    // Keep every QSGGeometryNode strictly under 65,535 vertices so Qt Quick's
+    // 16-bit indexed batch renderer never truncates high-density multi-trace plots.
+    // Multiple of 18 (quad = 6 verts, marker = 18 verts) so no primitive is split.
+    static constexpr int MaxChunkVertices = 54000;
+
+    void upload()
+    {
+        const int total = int(vertices.size());
+        int chunkIndex = 0;
+        for (int offset = 0; offset < total; offset += MaxChunkVertices) {
+            const int chunk = std::min(MaxChunkVertices, total - offset);
+            if (chunkIndex >= int(m_batches.size())) {
+                auto *batch = new Batch;
+                appendChildNode(batch);
+                m_batches.push_back(batch);
+            }
+            m_batches[size_t(chunkIndex)]->uploadRange(vertices.data() + offset, chunk);
+            ++chunkIndex;
+        }
+        for (int i = chunkIndex; i < int(m_batches.size()); ++i)
+            m_batches[size_t(i)]->uploadRange(nullptr, 0);
+        vertices.clear();
+    }
+
+    Vertices vertices;
+
+private:
+    std::vector<Batch *> m_batches;
 };
 
 void initRect(QSGBasicGeometryNode *node)
@@ -84,7 +126,7 @@ struct PlotNode : QSGNode {
     QSGGeometryNode *back = new QSGGeometryNode;
     Batch *lines = new Batch;
     QSGClipNode *clip = new QSGClipNode;
-    Batch *traces = new Batch;
+    TraceBatches *traces = new TraceBatches;
     QSGSimpleTextureNode *overlay = nullptr;
     QRectF bounds;
 

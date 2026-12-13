@@ -5,6 +5,7 @@ import SkyWalker.Diag
 
 Panel {
     id: table
+    clip: true
     property bool singlePane: false
     signal showPlot()
     readonly property bool shortView: height < 420
@@ -41,6 +42,7 @@ Panel {
             Layout.rightMargin: 14
             Layout.preferredHeight: 54
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Label {
                 text: "变量目录"
                 color: Theme.text
@@ -59,6 +61,7 @@ Panel {
         }
         RowLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.leftMargin: table.side
             Layout.rightMargin: table.side
             Layout.bottomMargin: 8
@@ -66,6 +69,7 @@ Panel {
             Field {
                 id: searchField
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.preferredHeight: Theme.mobile ? 40 : 32
                 placeholderText: "搜索变量（云台 / pitch / 舵轮，支持空格与 |）"
                 text: table.catalog.filterText
@@ -87,6 +91,7 @@ Panel {
         Flow {
             visible: !table.shortView
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.leftMargin: table.side
             Layout.rightMargin: table.side
             Layout.bottomMargin: 8
@@ -108,8 +113,9 @@ Panel {
                 }
             }
         }
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.leftMargin: table.side
             Layout.rightMargin: table.side
             Layout.bottomMargin: table.shortView ? 2 : 10
@@ -150,13 +156,19 @@ Panel {
             }
             ActionButton { compact: true; text: "清空"; onClicked: table.catalog.preset(0) }
             ActionButton {
+                id: defaultRatesButton
                 compact: true
                 text: "推荐频率"
                 hint: "按变量重要程度重置目标频率（核心 100 / 次要 50 / 辅助 20 / 状态 10 Hz）"
                 onClicked: table.catalog.applyDefaultRates()
             }
-            Item { Layout.fillWidth: true }
-            Label { text: table.width < 355 ? "Hz" : "频率单位  Hz"; color: Theme.subtle; font.pixelSize: 11 }
+            Label {
+                height: defaultRatesButton.height
+                verticalAlignment: Text.AlignVCenter
+                text: table.width < 355 ? "Hz" : "频率单位  Hz"
+                color: Theme.subtle
+                font.pixelSize: 11
+            }
         }
         Rectangle {
             Layout.fillWidth: true
@@ -361,6 +373,7 @@ Panel {
             Layout.margins: table.shortView ? 4 : 13
             spacing: 10
             RowLayout {
+                Layout.minimumWidth: 0
                 visible: !table.shortView
                 Label {
                     text: table.catalog.totalRate + " / 8000 标量每秒"
@@ -393,6 +406,7 @@ Panel {
                 wrapMode: Text.Wrap
             }
             RowLayout {
+                Layout.minimumWidth: 0
                 ActionButton {
                     enabled: table.editable && table.catalog.activeCount > 0
                     text: "取消全部订阅"
