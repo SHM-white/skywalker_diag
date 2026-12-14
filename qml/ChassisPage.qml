@@ -26,7 +26,6 @@ Item {
     readonly property bool autoDetail: canRender && !Theme.mobile && Backend.chassisDetailCandidate()
                                        && !autoRejected
     readonly property bool detailed: prefs.quality === 2 || (prefs.quality === 0 && autoDetail)
-    readonly property var corners: ["左前", "右前", "左后", "右后"]
     readonly property var motorMeta: [
         { shortName: "左前舵", fullName: "左前舵向", channel: "swerve.steer0_angle", dy: -18 },
         { shortName: "右前舵", fullName: "右前舵向", channel: "swerve.steer1_angle", dy: -18 },
@@ -42,11 +41,6 @@ Item {
         { shortName: "左摩擦", fullName: "左摩擦轮", channel: "shooter.fric_l_vel",  dy: -18 },
         { shortName: "右摩擦", fullName: "右摩擦轮", channel: "shooter.fric_r_vel",  dy: -18 },
         { shortName: "拨弹盘", fullName: "拨弹盘",   channel: "shooter.dial_vel",    dy: -16 }
-    ]
-    readonly property var gimbalGroups: [
-        { topName: "大 Yaw", topIndex: 8, bottomName: "小 Yaw", bottomIndex: 9 },
-        { topName: "Pitch", topIndex: 10, bottomName: "拨弹盘", bottomIndex: 13 },
-        { topName: "左摩擦轮", topIndex: 11, bottomName: "右摩擦轮", bottomIndex: 12 }
     ]
 
     Settings {
@@ -458,135 +452,9 @@ Item {
                 onWheel: function(event) { page.zoom(Math.pow(0.88, event.angleDelta.y / 120)) }
             }
         }
-        GridLayout {
-            Layout.fillWidth: true
-            columns: page.width < 545 ? 2 : 4
-            columnSpacing: 5
-            rowSpacing: 4
-            Repeater {
-                model: 4
-                delegate: Rectangle {
-                    id: tile
-                    required property int index
-                    readonly property bool topHot: page.activeMotor === tile.index
-                    readonly property bool botHot: page.activeMotor === tile.index + 4
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredHeight: 46
-                    radius: 5
-                    color: Theme.field
-                    border.color: (topHot || botHot) ? Theme.accent : "transparent"
-                    border.width: 1
-                    Column {
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        spacing: 1
-                        Item {
-                            width: parent.width; height: 18
-                            Label {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: page.corners[tile.index] + "舵向 · " + page.stateLabel(page.statuses[tile.index])
-                                color: tile.topHot ? "#ffffff" : page.stateColor(page.statuses[tile.index])
-                                font.pixelSize: 11
-                                font.weight: tile.topHot ? Font.DemiBold : Font.Normal
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onEntered: page.hoveredMotor = tile.index
-                                onExited: if (page.hoveredMotor === tile.index) page.hoveredMotor = -1
-                                onClicked: page.selectedMotor = (page.selectedMotor === tile.index ? -1 : tile.index)
-                            }
-                        }
-                        Item {
-                            width: parent.width; height: 18
-                            Label {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: page.corners[tile.index] + "驱动 · " + page.stateLabel(page.statuses[tile.index + 4])
-                                color: tile.botHot ? "#ffffff" : page.stateColor(page.statuses[tile.index + 4])
-                                font.pixelSize: 11
-                                font.weight: tile.botHot ? Font.DemiBold : Font.Normal
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onEntered: page.hoveredMotor = tile.index + 4
-                                onExited: if (page.hoveredMotor === tile.index + 4) page.hoveredMotor = -1
-                                onClicked: page.selectedMotor = (page.selectedMotor === tile.index + 4 ? -1 : tile.index + 4)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        GridLayout {
-            Layout.fillWidth: true
-            columns: page.width < 420 ? 1 : 3
-            columnSpacing: 5
-            rowSpacing: 4
-            Repeater {
-                model: page.gimbalGroups
-                delegate: Rectangle {
-                    id: gimbalTile
-                    required property var modelData
-                    readonly property bool topHot: page.activeMotor === modelData.topIndex
-                    readonly property bool botHot: page.activeMotor === modelData.bottomIndex
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredHeight: 46
-                    radius: 5
-                    color: Theme.field
-                    border.color: (topHot || botHot) ? Theme.accent : "transparent"
-                    border.width: 1
-                    Column {
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        spacing: 1
-                        Item {
-                            width: parent.width; height: 18
-                            Label {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: gimbalTile.modelData.topName + " · " + page.stateLabel(page.statuses[gimbalTile.modelData.topIndex])
-                                color: gimbalTile.topHot ? "#ffffff" : page.stateColor(page.statuses[gimbalTile.modelData.topIndex])
-                                font.pixelSize: 11
-                                font.weight: gimbalTile.topHot ? Font.DemiBold : Font.Normal
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onEntered: page.hoveredMotor = gimbalTile.modelData.topIndex
-                                onExited: if (page.hoveredMotor === gimbalTile.modelData.topIndex) page.hoveredMotor = -1
-                                onClicked: page.selectedMotor = (page.selectedMotor === gimbalTile.modelData.topIndex ? -1 : gimbalTile.modelData.topIndex)
-                            }
-                        }
-                        Item {
-                            width: parent.width; height: 18
-                            Label {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: gimbalTile.modelData.bottomName + " · " + page.stateLabel(page.statuses[gimbalTile.modelData.bottomIndex])
-                                color: gimbalTile.botHot ? "#ffffff" : page.stateColor(page.statuses[gimbalTile.modelData.bottomIndex])
-                                font.pixelSize: 11
-                                font.weight: gimbalTile.botHot ? Font.DemiBold : Font.Normal
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onEntered: page.hoveredMotor = gimbalTile.modelData.bottomIndex
-                                onExited: if (page.hoveredMotor === gimbalTile.modelData.bottomIndex) page.hoveredMotor = -1
-                                onClicked: page.selectedMotor = (page.selectedMotor === gimbalTile.modelData.bottomIndex ? -1 : gimbalTile.modelData.bottomIndex)
-                            }
-                        }
-                    }
-                }
-            }
-        }
         Label {
             Layout.fillWidth: true
-            text: !Backend.online ? "连接底盘或云台诊断口后显示对应电机状态。悬停或点击任意电机可定位。"
+            text: !Backend.online ? "连接底盘或云台诊断口后显示对应电机状态。悬停或点击标签可定位。"
                 : (Backend.view.mock ? "模拟数据  ·  " : "")
                   + "绿：在线   红：离线或反馈无效   灰：未收到或当前板卡无此通道   ·   悬停/点击定位"
             wrapMode: Text.Wrap
