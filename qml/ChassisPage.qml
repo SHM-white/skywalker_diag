@@ -7,6 +7,7 @@ import SkyWalker.Diag
 
 Item {
     id: page
+    implicitHeight: overview.implicitHeight
     property var statuses: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     property real yaw: 34
     property real pitch: -22
@@ -134,6 +135,7 @@ Item {
     }
 
     ColumnLayout {
+        id: overview
         anchors.fill: parent
         spacing: 7
         RowLayout {
@@ -158,7 +160,8 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 210
+            Layout.minimumHeight: page.width < 545 ? 260 : 210
+            Layout.preferredHeight: Layout.minimumHeight
             color: Theme.field
             radius: 8
             clip: true
@@ -314,10 +317,15 @@ Item {
                         // Callout badge pill offset gently outward from anchor
                         Rectangle {
                             id: pill
+                            readonly property bool narrow: viewport.width < 545
+                            // Keep left/right pairs together, including the reversed pair at 11/12.
+                            readonly property int slotIndex: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 11][markerHud.index]
                             readonly property real targetX: markerHud.pt.x + markerHud.pt.ox - width / 2
                             readonly property real targetY: markerHud.pt.y + markerHud.pt.oy - height / 2
-                            x: Math.round(Math.max(4, Math.min(viewport.width - width - 4, targetX)))
-                            y: Math.round(Math.max(24, Math.min(viewport.height - height - 28, targetY)))
+                            x: narrow ? (slotIndex % 2 ? viewport.width - width - 6 : 6)
+                                      : Math.round(Math.max(4, Math.min(viewport.width - width - 4, targetX)))
+                            y: narrow ? 30 + Math.floor(slotIndex / 2) * Math.min(32, Math.floor((viewport.height - 106) / 6))
+                                      : Math.round(Math.max(24, Math.min(viewport.height - height - 28, targetY)))
                             width: pillRow.implicitWidth + 10
                             height: 18
                             radius: 9
@@ -383,7 +391,7 @@ Item {
             Rectangle {
                 anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 8
                 visible: page.activeMotor >= 0
-                width: Math.min(parent.width - 96, infoChip.implicitWidth + 16)
+                width: Math.min(parent.width - zoomControls.width - 22, motorDescription.implicitWidth + 29)
                 height: 24
                 radius: 6
                 color: "#e0111a26"
@@ -398,6 +406,9 @@ Item {
                         color: page.activeMotor >= 0 ? page.stateColor(page.statuses[page.activeMotor]) : Theme.subtle
                     }
                     Text {
+                        id: motorDescription
+                        width: Math.max(0, infoChip.parent.width - 29)
+                        elide: Text.ElideMiddle
                         text: page.activeMotor >= 0
                               ? (page.motorMeta[page.activeMotor].fullName + "  ·  "
                                  + page.motorMeta[page.activeMotor].channel + "  ·  "
@@ -410,6 +421,7 @@ Item {
                 }
             }
             Row {
+                id: zoomControls
                 anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 6
                 spacing: 4
                 visible: page.canRender
