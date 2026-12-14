@@ -77,16 +77,18 @@ Flickable {
         GridLayout {
             columns: page.stacked ? 1 : 2
             Layout.fillWidth: true
-            Layout.preferredHeight: page.stacked ? 960 : Math.max(520, page.height * 0.66)
+            Layout.preferredHeight: page.stacked ? implicitHeight : Math.max(implicitHeight, page.height * 0.66)
             rowSpacing: 14
             columnSpacing: 14
 
             Panel {
                 Layout.fillWidth: true
                 Layout.preferredWidth: page.stacked ? 1 : Math.max(420, page.width * 0.57)
-                Layout.preferredHeight: page.stacked ? 470 : 520
+                Layout.preferredHeight: Math.max(page.stacked ? 470 : 520,
+                    modelLoader.item ? modelLoader.item.implicitHeight + 2 * modelLoader.anchors.margins : 0)
                 Layout.fillHeight: !page.stacked
                 Loader {
+                    id: modelLoader
                     anchors.fill: parent
                     anchors.margins: page.stacked ? 10 : 14
                     active: page.chassisLive
@@ -103,8 +105,11 @@ Flickable {
 
                 Panel {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: page.isSerial ? (Theme.mobile ? 286 : 318) : 254
+                    Layout.minimumHeight: connectionContent.implicitHeight + 2 * page.pad
+                    Layout.preferredHeight: Math.max(Layout.minimumHeight,
+                        page.isSerial ? (Theme.mobile ? 286 : 318) : 254)
                     ColumnLayout {
+                        id: connectionContent
                         anchors.fill: parent
                         anchors.margins: page.pad
                         spacing: 10
@@ -154,10 +159,11 @@ Flickable {
                         Rectangle {
                             visible: page.isMock
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 82
+                            Layout.preferredHeight: Math.max(82, mockContent.implicitHeight + 20)
                             color: Theme.field
                             radius: 8
                             ColumnLayout {
+                                id: mockContent
                                 anchors.fill: parent
                                 anchors.margins: 10
                                 spacing: 4
@@ -341,8 +347,9 @@ Flickable {
                 Panel {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.minimumHeight: 196
+                    Layout.minimumHeight: Math.max(196, deviceContent.implicitHeight + 2 * page.pad)
                     ColumnLayout {
+                        id: deviceContent
                         anchors.fill: parent
                         anchors.margins: page.pad
                         spacing: 10
