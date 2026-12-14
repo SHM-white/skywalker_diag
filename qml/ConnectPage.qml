@@ -1,10 +1,58 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore as Core
+import QtQml.Models
 import SkyWalker.Diag
 
 Flickable {
     id: page
+    property string pendingManualPort: ""
+    readonly property var recentManualPorts: {
+        try {
+            const stored = JSON.parse(portHistory.portsJson)
+            return Array.isArray(stored) ? stored.filter(function(value) {
+                return typeof value === "string" && value.length > 0 && value.length <= 512
+            }).slice(0, 8) : []
+        } catch (_) {
+            return []
+        }
+    }
+
+    Core.Settings {
+        id: portHistory
+        category: "VirtualSerial"
+        property string portsJson: "[]"
+    }
+
+    function chooseManualPort(value) {
+        const name = value.trim()
+        if (name.length === 0 || name.length > 512)
+            return
+        pendingManualPort = name
+        Backend.setPort(name)
+    }
+
+    function rememberManualPort(name) {
+        const key = Qt.platform.os === "windows" ? name.toUpperCase() : name
+        const previous = recentManualPorts.filter(function(value) {
+            return (Qt.platform.os === "windows" ? value.toUpperCase() : value) !== key
+        })
+        portHistory.portsJson = JSON.stringify([name].concat(previous).slice(0, 8))
+        portHistory.sync()
+    }
+
+    Connections {
+        target: Backend
+        function onConnectionChanged() {
+            if (Backend.online && !page.mock && page.pendingManualPort
+                    && page.pendingManualPort === Backend.view.port) {
+                page.rememberManualPort(page.pendingManualPort)
+                page.pendingManualPort = ""
+            }
+        }
+    }
+
     UdpPanel {
         id: udpPanel
         parent: Overlay.overlay
@@ -131,7 +179,10 @@ Flickable {
                                 model: Backend.ports
                                 currentIndex: Backend.ports.indexOf(Backend.view.port)
                                 displayText: Backend.view.port || "未找到串口"
-                                onActivated: function(i) { Backend.setPort(textAt(i)) }
+                                onActivated: function(i) {
+                                    page.pendingManualPort = ""
+                                    Backend.setPort(textAt(i))
+                                }
                             }
                             ActionButton { text: "刷新"; enabled: !page.busy; onClicked: Backend.refreshPorts() }
                         }
@@ -159,7 +210,38 @@ Flickable {
                                 placeholderText: Qt.platform.os === "windows" ? "COM12" : "/dev/pts/7 或绝对路径"
                                 text: Backend.ports.indexOf(Backend.view.port) < 0 ? Backend.view.port : ""
                                 Accessible.name: "自定义串口名称或路径"
-                                onEditingFinished: if (text.trim().length) Backend.setPort(text)
+                                onEditingFinished: if (text.trim().length) page.chooseManualPort(text)
+                            }
+                            ActionButton {
+                                text: "历史"
+                                compact: true
+                                enabled: !page.busy && page.recentManualPorts.length > 0
+                                Accessible.name: "手填串口历史"
+                                onClicked: recentPortsMenu.open()
+                                Menu {
+                                    id: recentPortsMenu
+                                    x: parent.width - width
+                                    y: parent.height
+                                    width: Math.min(page.width - 20, 420)
+                                    Instantiator {
+                                        model: page.recentManualPorts
+                                        delegate: MenuItem {
+                                            required property string modelData
+                                            text: modelData
+                                            onTriggered: page.chooseManualPort(modelData)
+                                        }
+                                        onObjectAdded: function(index, item) { recentPortsMenu.insertItem(index, item) }
+                                        onObjectRemoved: function(index, item) { recentPortsMenu.removeItem(item) }
+                                    }
+                                    MenuSeparator {}
+                                    MenuItem {
+                                        text: "清空串口历史"
+                                        onTriggered: {
+                                            portHistory.portsJson = "[]"
+                                            portHistory.sync()
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -192,8 +274,11 @@ Flickable {
                                 if (page.busy) {
                                     Backend.disconnectDevice()
                                 } else {
-                                    if (!page.mock && manualPort.visible && manualPort.activeFocus && manualPort.text.trim())
-                                        Backend.setPort(manualPort.text)
+                                    if (!page.mock && manualPort.visible && manualPort.text.trim()
+                                            && (manualPort.activeFocus || manualPort.text.trim() === Backend.view.port))
+                                        page.chooseManualPort(manualPort.text)
+                                    if (page.mock)
+                                        page.pendingManualPort = ""
                                     Backend.connectDevice()
                                 }
                             }
