@@ -84,7 +84,7 @@ Flickable {
             Panel {
                 Layout.fillWidth: true
                 Layout.preferredWidth: page.stacked ? 1 : Math.max(420, page.width * 0.57)
-                Layout.preferredHeight: Math.max(page.stacked ? 470 : 520,
+                Layout.preferredHeight: Math.max(page.stacked ? 390 : 520,
                     modelLoader.item ? modelLoader.item.implicitHeight + 2 * modelLoader.anchors.margins : 0)
                 Layout.fillHeight: !page.stacked
                 Loader {
