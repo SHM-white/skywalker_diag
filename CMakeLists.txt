@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickDialogs2)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Gui Qml Quick QuickControls2 QuickDialogs2)
 qt_standard_project_setup(REQUIRES 6.5)
 include(GNUInstallDirs)
 
@@ -49,6 +49,7 @@ set(qml_files
     qml/ParamsPage.qml
     qml/RecordPage.qml
     qml/ReplayPage.qml
+    qml/UdpPanel.qml
     qml/components/Theme.qml
     qml/components/Panel.qml
     qml/components/ActionButton.qml
@@ -76,12 +77,13 @@ qt_add_qml_module(skywalker_diag
     SOURCES
         src/model/catalog_model.h src/model/catalog_model.cpp
         src/model/parameter_model.h src/model/parameter_model.cpp
+        src/ui/udp_scope.h src/ui/udp_scope.cpp
         src/ui/plot_item.h src/ui/plot_item.cpp
         src/ui/app_controller.h src/ui/app_controller.cpp
 )
 target_include_directories(skywalker_diag PRIVATE src src/model src/ui)
 target_link_libraries(skywalker_diag PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2)
+    Qt6::Core Qt6::Network Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2)
 if(MSVC)
     target_compile_options(skywalker_diag PRIVATE /utf-8 /permissive-)
 endif()

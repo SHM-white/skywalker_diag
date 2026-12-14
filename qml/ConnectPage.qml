@@ -5,6 +5,13 @@ import SkyWalker.Diag
 
 Flickable {
     id: page
+    UdpPanel {
+        id: udpPanel
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 20, 1100)
+        height: Math.min(parent.height - 20, 760)
+    }
     clip: true
     contentWidth: width
     contentHeight: Math.max(height, body.implicitHeight)
@@ -112,7 +119,7 @@ Flickable {
                     ColumnLayout {
                         visible: !page.mock
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 102
+                        Layout.preferredHeight: !Theme.mobile ? 143 : 102
                         spacing: 7
                         RowLayout {
                             Layout.fillWidth: true
@@ -140,12 +147,27 @@ Flickable {
                             }
                             Label { text: "无流控"; color: Theme.subtle; font.pixelSize: 12 }
                         }
+                        RowLayout {
+                            visible: !Theme.mobile
+                            Layout.fillWidth: true
+                            Label { text: "手填"; color: Theme.muted; Layout.preferredWidth: 46 }
+                            Field {
+                                id: manualPort
+                                Layout.fillWidth: true
+                                enabled: !page.busy
+                                maximumLength: 512
+                                placeholderText: Qt.platform.os === "windows" ? "COM12" : "/dev/pts/7 或绝对路径"
+                                text: Backend.ports.indexOf(Backend.view.port) < 0 ? Backend.view.port : ""
+                                Accessible.name: "自定义串口名称或路径"
+                                onEditingFinished: if (text.trim().length) Backend.setPort(text)
+                            }
+                        }
                     }
 
                     Label {
                         id: detail
                         Layout.fillWidth: true
-                        text: Backend.phase === "idle" && !page.mock && Backend.ports.length === 0
+                        text: Backend.phase === "idle" && !page.mock && Backend.ports.length === 0 && !Backend.view.port
                               ? "未枚举到串口，请连接设备后刷新" : Backend.detail
                         textFormat: Text.PlainText
                         color: Backend.online ? Theme.accent : Backend.phase === "retry" ? Theme.amber : Theme.muted
@@ -165,8 +187,22 @@ Flickable {
                             danger: page.busy
                             text: Backend.online ? "断开连接" : page.busy ? "停止连接"
                                   : page.mock ? "连接模拟设备" : "连接串口"
-                            enabled: Backend.phase !== "closing" && (page.busy || page.mock || !!Backend.view.port)
-                            onClicked: page.busy ? Backend.disconnectDevice() : Backend.connectDevice()
+                            enabled: Backend.phase !== "closing" && (page.busy || page.mock || !!Backend.view.port || (manualPort.visible && !!manualPort.text.trim()))
+                            onClicked: {
+                                if (page.busy) {
+                                    Backend.disconnectDevice()
+                                } else {
+                                    if (!page.mock && manualPort.visible && manualPort.activeFocus && manualPort.text.trim())
+                                        Backend.setPort(manualPort.text)
+                                    Backend.connectDevice()
+                                }
+                            }
+                        }
+                        ActionButton {
+                            visible: !page.busy
+                            Layout.fillWidth: true
+                            text: "UDP 曲线"
+                            onClicked: udpPanel.open()
                         }
                         ActionButton {
                             visible: Backend.online
