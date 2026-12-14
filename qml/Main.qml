@@ -33,7 +33,7 @@ ApplicationWindow {
     readonly property bool narrow: width < 1150
     readonly property int railWidth: compact ? 0 : narrow ? 126 : 164
     readonly property int edge: compact ? 8 : narrow ? 14 : 22
-    readonly property var sections: ["设备连接", "实时变量", "设备参数", "数据录制", "历史回放", "底盘 3D"]
+    readonly property var sections: ["设备连接", "实时变量", "设备参数", "数据录制", "历史回放", "整车 3D"]
     readonly property color linkColor: Backend.online ? Theme.accent
                                        : Backend.connectedOrTrying ? Theme.amber : Theme.subtle
     readonly property bool capturing: Backend.recording.state !== "idle"

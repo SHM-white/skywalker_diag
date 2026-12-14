@@ -458,16 +458,29 @@ void AppController::applyRates()
 void AppController::setChassisChannels(const sl::Channels &entries)
 {
     m_chassisChannels = {};
-    for (int i = 0; i < int(m_chassisChannels.size()); ++i) {
-        const auto name = i < 4 ? QStringLiteral("swerve.steer%1_angle").arg(i)
-                                : QStringLiteral("swerve.drive%1_vel").arg(i - 4);
+    const auto findFloat = [&entries](const QString &name) -> int {
         for (const auto &entry : entries) {
-            if (entry.name == name && entry.type == sl::Type::Float && entry.maxHz >= 5) {
-                m_chassisChannels[i].index = entry.index;
-                break;
-            }
+            if (entry.name == name && entry.type == sl::Type::Float && entry.maxHz >= 5)
+                return entry.index;
         }
+        return -1;
+    };
+    const auto bind = [&](int slot, const QString &primary, const QString &fallback = {}) {
+        int idx = findFloat(primary);
+        if (idx < 0 && !fallback.isEmpty())
+            idx = findFloat(fallback);
+        m_chassisChannels[slot].index = idx;
+    };
+    for (int i = 0; i < 4; ++i) {
+        bind(i, QStringLiteral("swerve.steer%1_angle").arg(i));
+        bind(i + 4, QStringLiteral("swerve.drive%1_vel").arg(i));
     }
+    bind(8, QStringLiteral("motor.bigyaw_torque"), QStringLiteral("bigyaw.actual_rate"));
+    bind(9, QStringLiteral("motor.yaw_vel"), QStringLiteral("gimbal.joint_angle"));
+    bind(10, QStringLiteral("motor.pitch_vel"), QStringLiteral("gimbal.pitch_joint"));
+    bind(11, QStringLiteral("shooter.fric_l_vel"));
+    bind(12, QStringLiteral("shooter.fric_r_vel"));
+    bind(13, QStringLiteral("shooter.dial_vel"));
 }
 
 void AppController::setChassisVisible(bool visible)

@@ -161,7 +161,7 @@ private:
         sl::Sample latest;
         bool received = false;
     };
-    std::array<ChassisChannel, 8> m_chassisChannels{};
+    std::array<ChassisChannel, 14> m_chassisChannels{};
     sl::Rates m_baseRates;
     sl::Rates m_actualRates;
     bool m_chassisVisible = false;

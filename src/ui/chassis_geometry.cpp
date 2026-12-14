@@ -32,7 +32,7 @@ void ChassisGeometry::load()
     if (mesh.open(QIODevice::ReadOnly) && points.open(QIODevice::ReadOnly)) {
         const auto bytes = mesh.readAll();
         const auto anchors = QJsonDocument::fromJson(points.readAll()).array();
-        if (!bytes.isEmpty() && bytes.size() % (3 * stride) == 0 && anchors.size() == 8) {
+        if (!bytes.isEmpty() && bytes.size() % (3 * stride) == 0 && anchors.size() == 14) {
             const float extreme = std::numeric_limits<float>::max();
             QVector3D lo(extreme, extreme, extreme), hi(-extreme, -extreme, -extreme);
             for (qsizetype i = 0; i < bytes.size(); i += stride) {

@@ -1,4 +1,4 @@
-"""Bake the public simulator's chassis-only URDF visuals into a static mesh.
+"""Bake the public simulator's full-robot URDF visuals into a static mesh.
 Usage: python3 tools/bake_chassis_meshes.py /path/to/rm_sentry_sim
 Requires NumPy. All URDF dimensions are metres; baked coordinates are centimetres.
 """
@@ -80,12 +80,16 @@ def bake(path, high, output):
 
     steer = [f"wheel_yaw_{i}_Link" for i in CAD_WHEELS] if high else [f"{k}_steer" for k in NAMES]
     drive = [f"wheel_{i}_Link" for i in CAD_WHEELS] if high else [f"{k}_wheel" for k in NAMES]
+    big_yaw = "big_yaw_Link" if high else "large_yaw_link"
+    small_yaw = "small_yaw_Link" if high else "small_yaw_link"
+    pitch_link = "pitch_Link" if high else "pitch_link"
+    extras = ["radar_L_Link", "radar_R_Link"] if high else []
     links = {link.attrib["name"]: link for link in robot.findall("link")}
     mesh = []
     markers = []
-    for name in ["base_link", *steer, *drive]:
+    for name in ["base_link", *steer, *drive, big_yaw, *extras, small_yaw, pitch_link]:
         lr, lt = pose(name)
-        if name != "base_link":
+        if name in steer or name in drive:
             p = BASIS @ lt * 100
             # Place the small status dot just outboard of its motor; the link position remains model-specific.
             p[0] += np.sign(p[0]) * (5.5 if name in drive else 3)
@@ -102,7 +106,7 @@ def bake(path, high, output):
                     tri = np.fromfile(src, dtype=STL_DTYPE, count=n)["vertices"]
                     if len(tri) != n:
                         raise ValueError(f"Incomplete STL: {f}")
-                tri = simplify(tri, 0.004)
+                tri = simplify(tri, 0.005)
             else:
                 tri = primitives(shape)
             p = (tri @ (BASIS @ lr @ r).T + BASIS @ (lr @ t + lt)) * 100
@@ -110,6 +114,21 @@ def bake(path, high, output):
             length = np.linalg.norm(normals, axis=1)
             ok = length > 1e-7
             mesh.append(np.concatenate([p[ok], np.repeat((normals[ok] / length[ok, None])[:, None, :], 3, axis=1)], axis=2))
+
+    # Gimbal & shooter motor status anchors (indices 8..13):
+    # 8: big yaw, 9: small yaw, 10: pitch, 11: fric left, 12: fric right, 13: dial.
+    big_y = float((BASIS @ pose(big_yaw)[1] * 100)[1])
+    small_y = float((BASIS @ pose(small_yaw)[1] * 100)[1])
+    pitch_y = float((BASIS @ pose(pitch_link)[1] * 100)[1])
+    upper_markers = [
+        [0.0, big_y + 4.5, 16.5],
+        [0.0, small_y + 2.0, 7.8],
+        [13.2, pitch_y + 0.5, 0.0],
+        [13.2, pitch_y + 2.8, 10.5],
+        [-13.2, pitch_y + 2.8, 10.5],
+        [0.0, pitch_y + 3.5, -20.5],
+    ]
+    markers.extend([[round(v, 3) for v in pt] for pt in upper_markers])
     geometry = np.concatenate(mesh).astype("<f4")
     name = "cad" if high else "lite"
     (output / f"{name}.meshbin").write_bytes(geometry.tobytes())

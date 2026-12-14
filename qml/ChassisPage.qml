@@ -7,10 +7,10 @@ import SkyWalker.Diag
 
 Item {
     id: page
-    property var statuses: [0, 0, 0, 0, 0, 0, 0, 0]
-    property real yaw: 25
-    property real pitch: -24
-    property real distance: 132
+    property var statuses: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    property real yaw: 32
+    property real pitch: -20
+    property real distance: 150
     property bool autoRejected: false
     property int warmupFrames: 0
     property int sampledFrames: 0
@@ -21,6 +21,11 @@ Item {
                                        && !autoRejected
     readonly property bool detailed: prefs.quality === 2 || (prefs.quality === 0 && autoDetail)
     readonly property var corners: ["左前", "右前", "左后", "右后"]
+    readonly property var gimbalGroups: [
+        { topName: "大 Yaw", topIndex: 8, bottomName: "小 Yaw", bottomIndex: 9 },
+        { topName: "Pitch", topIndex: 10, bottomName: "拨弹盘", bottomIndex: 13 },
+        { topName: "左摩擦轮", topIndex: 11, bottomName: "右摩擦轮", bottomIndex: 12 }
+    ]
 
     Settings {
         id: prefs
@@ -44,12 +49,12 @@ Item {
         }
     }
     function resetView() {
-        yaw = 25
-        pitch = -24
-        distance = 132
+        yaw = 32
+        pitch = -20
+        distance = 150
     }
     function zoom(factor) {
-        distance = Math.max(58, Math.min(285, distance * factor))
+        distance = Math.max(60, Math.min(320, distance * factor))
     }
 
     Timer { interval: 200; repeat: true; running: page.visible; triggeredOnStart: true; onTriggered: page.refreshStatus() }
@@ -78,7 +83,7 @@ Item {
         spacing: 7
         RowLayout {
             Layout.fillWidth: true
-            Label { text: "底盘 · 只读"; color: Theme.muted; Layout.fillWidth: true; elide: Text.ElideRight }
+            Label { text: "整车电机 · 只读"; color: Theme.muted; Layout.fillWidth: true; elide: Text.ElideRight }
             ComboBox {
                 model: ["自动", "低精度", "CAD"]
                 currentIndex: prefs.quality
@@ -105,7 +110,7 @@ Item {
                 }
 
                 Node {
-                    position: Qt.vector3d(0, 12, 0)
+                    position: Qt.vector3d(0, 22, 0)
                     eulerRotation: Qt.vector3d(page.pitch, page.yaw, 0)
                     PerspectiveCamera { id: camera; z: page.distance; clipNear: 1; clipFar: 1000 }
                 }
@@ -176,10 +181,10 @@ Item {
                 target: null
                 minimumPointCount: 2
                 maximumPointCount: 2
-                property real startDistance: 132
+                property real startDistance: 150
                 onActiveChanged: if (active) startDistance = page.distance
                 onActiveScaleChanged: if (active)
-                    page.distance = Math.max(58, Math.min(285, startDistance / activeScale))
+                    page.distance = Math.max(60, Math.min(320, startDistance / activeScale))
             }
             WheelHandler {
                 target: null
@@ -217,11 +222,42 @@ Item {
                 }
             }
         }
+        GridLayout {
+            Layout.fillWidth: true
+            columns: page.width < 420 ? 1 : 3
+            columnSpacing: 5
+            rowSpacing: 4
+            Repeater {
+                model: page.gimbalGroups
+                delegate: Rectangle {
+                    id: gimbalTile
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredHeight: 45
+                    radius: 5
+                    color: Theme.panel
+                    Column {
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        spacing: 1
+                        Label {
+                            text: gimbalTile.modelData.topName + " · " + page.stateLabel(page.statuses[gimbalTile.modelData.topIndex])
+                            color: page.stateColor(page.statuses[gimbalTile.modelData.topIndex]); font.pixelSize: 11
+                        }
+                        Label {
+                            text: gimbalTile.modelData.bottomName + " · " + page.stateLabel(page.statuses[gimbalTile.modelData.bottomIndex])
+                            color: page.stateColor(page.statuses[gimbalTile.modelData.bottomIndex]); font.pixelSize: 11
+                        }
+                    }
+                }
+            }
+        }
         Label {
             Layout.fillWidth: true
-            text: !Backend.online ? "连接底盘诊断口后显示状态。当前未收到数据。"
+            text: !Backend.online ? "连接底盘或云台诊断口后显示对应电机状态。当前未收到数据。"
                 : (Backend.view.mock ? "模拟数据  ·  " : "")
-                  + "绿：在线   红：离线或反馈无效   灰：未收到、超时或通道不支持"
+                  + "绿：在线   红：离线或反馈无效   灰：未收到、超时或当前板卡无此通道"
             wrapMode: Text.Wrap
             color: Theme.muted
             font.pixelSize: 11

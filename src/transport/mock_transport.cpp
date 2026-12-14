@@ -55,6 +55,12 @@ MockTransport::MockTransport(QObject *parent)
         add(qPrintable(QStringLiteral("swerve.steer%1_angle").arg(i)), "rad", Type::Float, 500);
     for (int i = 0; i < 4; ++i)
         add(qPrintable(QStringLiteral("swerve.drive%1_vel").arg(i)), "rad/s", Type::Float, 500);
+    add("motor.bigyaw_torque", "Nm", Type::Float, 500);
+    add("motor.yaw_vel", "rad/s", Type::Float, 1000);
+    add("motor.pitch_vel", "rad/s", Type::Float, 1000);
+    add("shooter.fric_l_vel", "rad/s", Type::Float, 200);
+    add("shooter.fric_r_vel", "rad/s", Type::Float, 200);
+    add("shooter.dial_vel", "rad/s", Type::Float, 200);
 
     m_parameters = {
         {DiagModeIndex, Type::UInt, true, QStringLiteral("diag.mode"), 0, 0, 3},
@@ -418,6 +424,12 @@ double MockTransport::generate(quint16 index, double t)
     case 13: return 1;
     case 14: return noise;
     case 15: return std::sin(wave) >= 0 ? 1 : 0;
+    case 24: return 1.4 * std::sin(wave * 0.7) + 0.05 * noise;
+    case 25: return 1.8 * std::cos(wave * 1.1) + 0.02 * noise;
+    case 26: return 0.9 * std::sin(wave * 1.5 + 0.3) + 0.02 * noise;
+    case 27: return 520.0 + 4.0 * std::sin(wave * 0.5) + 0.8 * noise;
+    case 28: return -520.0 + 4.0 * std::cos(wave * 0.5) + 0.8 * noise;
+    case 29: return 12.0 * std::max(0.0, std::sin(wave * 0.8)) + 0.1 * noise;
     default: return (index < 20 ? 0.8 : 18.0) * std::sin(wave + (index % 4) * 0.4);
     }
 }
@@ -444,10 +456,13 @@ void MockTransport::tick()
                 stream.sent += skip;
                 m_qos.txDrops += quint32(skip);
             }
+            if (group.size() >= MaxSamples)
+                break;
             ++stream.sent;
             const quint64 sampleUs = stream.firstUs + stream.sent * 1000000 / c.currentHz;
-            // In mock mode one drive occasionally reports invalid feedback.
-            const bool valid = c.index != 23 || (sampleUs / 2'000'000) % 3 != 1;
+            // In mock mode one chassis drive and one gimbal feeder occasionally report invalid feedback.
+            const bool valid = (c.index != 23 || (sampleUs / 2'000'000) % 3 != 1)
+                               && (c.index != 29 || (sampleUs / 2'000'000) % 4 != 2);
             group.append(Sample{c.index, c.type, valid, ++stream.sequence, sampleUs,
                                 generate(c.index, double(sampleUs) / 1e6)});
         }
