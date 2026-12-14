@@ -33,7 +33,7 @@ ApplicationWindow {
     readonly property bool narrow: width < 1150
     readonly property int railWidth: compact ? 0 : narrow ? 126 : 164
     readonly property int edge: compact ? 8 : narrow ? 14 : 22
-    readonly property var sections: ["设备连接", "实时变量", "设备参数", "数据录制", "历史回放", "整车 3D"]
+    readonly property var sections: ["整车总览", "实时变量", "设备参数", "数据录制", "历史回放"]
     readonly property color linkColor: Backend.online ? Theme.accent
                                        : Backend.connectedOrTrying ? Theme.amber : Theme.subtle
     readonly property bool capturing: Backend.recording.state !== "idle"
@@ -62,7 +62,7 @@ ApplicationWindow {
             Backend.rememberWindow(width, height, visibility === Window.Maximized)
     }
 
-    readonly property bool chassisPageLive: Backend.view.page === 5
+    readonly property bool chassisPageLive: Backend.view.page === 0
         && visibility !== Window.Hidden && visibility !== Window.Minimized
         && (!Theme.mobile || Qt.application.state === Qt.ApplicationActive)
     onChassisPageLiveChanged: Backend.setChassisVisible(chassisPageLive)
@@ -229,11 +229,13 @@ ApplicationWindow {
             ActionButton {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 38
-                primary: !window.capturing && Backend.online
+                primary: !window.capturing && Backend.online && !Backend.readOnlySource
                 danger: window.capturing
                 text: window.capturing ? (Backend.recording.state === "stopping" ? "正在停止" : "停止录制") : "开始录制"
-                enabled: window.capturing ? Backend.recording.state === "recording" : Backend.online
-                hint: window.capturing ? "停止当前录制" : (Backend.online ? "使用当前录制设置开始录制" : "连接设备后可开始录制")
+                enabled: window.capturing ? Backend.recording.state === "recording" : (Backend.online && !Backend.readOnlySource)
+                hint: window.capturing ? "停止当前录制"
+                      : Backend.readOnlySource ? "UDP JSON 只读源暂不支持录制"
+                      : (Backend.online ? "使用当前录制设置开始录制" : "连接设备后可开始录制")
                 onClicked: window.capturing ? Backend.stopRecording() : Backend.startQuickRecording()
             }
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
@@ -297,12 +299,12 @@ ApplicationWindow {
         ActionButton { visible: !window.compact; text: "载入视图"; compact: true; onClicked: openFile.open() }
         ActionButton { visible: !window.compact; text: "保存视图"; compact: true; onClicked: saveFile.open() }
         ActionButton {
-            visible: window.compact && (Backend.online || window.capturing)
+            visible: window.compact && ((Backend.online && !Backend.readOnlySource) || window.capturing)
             compact: true
             primary: !window.capturing
             danger: window.capturing
             text: window.capturing ? "停止" : "录制"
-            enabled: window.capturing ? Backend.recording.state === "recording" : Backend.online
+            enabled: window.capturing ? Backend.recording.state === "recording" : (Backend.online && !Backend.readOnlySource)
             onClicked: window.capturing ? Backend.stopRecording() : Backend.startQuickRecording()
         }
         ActionButton {
@@ -330,17 +332,11 @@ ApplicationWindow {
         anchors.rightMargin: window.edge
         anchors.bottomMargin: window.edge
         currentIndex: Backend.view.page
-        ConnectPage {}
+        ConnectPage { chassisLive: window.chassisPageLive }
         PlotPage {}
         ParamsPage {}
         RecordPage {}
         ReplayPage {}
-        Loader {
-            id: chassisLoader
-            active: window.chassisPageLive
-            asynchronous: true
-            sourceComponent: ChassisPage {}
-        }
 
     }
 
@@ -358,7 +354,7 @@ ApplicationWindow {
             anchors.margins: 3
             spacing: 2
             Repeater {
-                model: ["连接", "曲线", "参数", "录制", "回放", "3D"]
+                model: ["总览", "曲线", "参数", "录制", "回放"]
                 delegate: ActionButton {
                     id: navButton
                     required property int index

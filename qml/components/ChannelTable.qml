@@ -10,7 +10,7 @@ Panel {
     signal showPlot()
     readonly property bool shortView: height < 420
     readonly property var catalog: Backend.catalog
-    readonly property bool editable: Backend.online && !Backend.ratesBusy
+    readonly property bool editable: Backend.online && !Backend.ratesBusy && !Backend.readOnlySource
     readonly property bool compact: width < 505
     readonly property int side: compact ? 10 : 14
     readonly property int gap: compact ? 5 : 8
@@ -407,6 +407,7 @@ Panel {
             }
             RowLayout {
                 Layout.minimumWidth: 0
+                visible: !Backend.readOnlySource
                 ActionButton {
                     enabled: table.editable && table.catalog.activeCount > 0
                     text: "取消全部订阅"
@@ -419,6 +420,14 @@ Panel {
                     text: Backend.ratesBusy ? "等待响应" : "应用订阅"
                     onClicked: Backend.applyRates()
                 }
+            }
+            Label {
+                visible: Backend.readOnlySource
+                Layout.fillWidth: true
+                text: "UDP JSON 只读模式：收到数据包后自动展示全部字段，无需下发订阅。"
+                color: Theme.muted
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
             }
         }
     }

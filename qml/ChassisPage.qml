@@ -95,8 +95,8 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 100
-            color: Theme.panel
+            Layout.minimumHeight: 200
+            color: Theme.field
             radius: 8
             clip: true
             View3D {
@@ -205,7 +205,7 @@ Item {
                     Layout.minimumWidth: 0
                     Layout.preferredHeight: 45
                     radius: 5
-                    color: Theme.panel
+                    color: Theme.field
                     Column {
                         anchors.fill: parent
                         anchors.margins: 4
@@ -236,7 +236,7 @@ Item {
                     Layout.minimumWidth: 0
                     Layout.preferredHeight: 45
                     radius: 5
-                    color: Theme.panel
+                    color: Theme.field
                     Column {
                         anchors.fill: parent
                         anchors.margins: 4

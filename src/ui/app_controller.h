@@ -6,9 +6,12 @@
 #include "transport/replay_transport.h"
 #include "transport/session.h"
 
+#include <QElapsedTimer>
+#include <QHash>
 #include <QObject>
 #include <QThread>
 #include <QTimer>
+#include <QUdpSocket>
 #include <QUrl>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -30,6 +33,7 @@ class AppController : public QObject {
     Q_PROPERTY(int serialBaud READ serialBaud NOTIFY connectionChanged)
     Q_PROPERTY(bool online READ online NOTIFY connectionChanged)
     Q_PROPERTY(bool connectedOrTrying READ connectedOrTrying NOTIFY connectionChanged)
+    Q_PROPERTY(bool readOnlySource READ readOnlySource NOTIFY connectionChanged)
     Q_PROPERTY(int reconnects READ reconnects NOTIFY connectionChanged)
     Q_PROPERTY(bool ratesBusy READ ratesBusy NOTIFY busyChanged)
     Q_PROPERTY(bool paramsBusy READ paramsBusy NOTIFY busyChanged)
@@ -61,6 +65,7 @@ public:
     int serialBaud() const { return connectedOrTrying() ? m_serialBaud : 0; }
     bool online() const { return m_phase == QStringLiteral("live"); }
     bool connectedOrTrying() const { return m_phase != QStringLiteral("idle"); }
+    bool readOnlySource() const { return m_udpActive; }
     int reconnects() const { return m_reconnects; }
     bool ratesBusy() const { return m_ratesBusy; }
     bool paramsBusy() const { return m_paramsBusy; }
@@ -79,8 +84,10 @@ public:
 
     Q_INVOKABLE void refreshPorts();
     Q_INVOKABLE void setMock(bool mock);
+    Q_INVOKABLE void setSource(const QString &source);
     Q_INVOKABLE void setPort(const QString &port);
     Q_INVOKABLE void setBaud(int baud);
+    Q_INVOKABLE void setUdpPort(int port);
     Q_INVOKABLE void connectDevice();
     Q_INVOKABLE void disconnectDevice();
     Q_INVOKABLE void applyRates();
@@ -155,6 +162,9 @@ private:
     void resetPlayback();
     void syncRates(bool userAction = false);
     void setChassisChannels(const sl::Channels &entries);
+    void startUdp();
+    void stopUdp(const QString &detail);
+    void drainUdp();
 
     struct ChassisChannel {
         int index = -1;
@@ -167,6 +177,16 @@ private:
     bool m_chassisVisible = false;
     bool m_rateSyncPending = false;
     bool m_manualRateChange = false;
+
+    QUdpSocket m_udpSocket;
+    QTimer m_udpTimer;
+    QElapsedTimer m_udpClock;
+    QHash<QString, quint16> m_udpChannels;
+    sl::Channels m_udpDefs;
+    quint32 m_udpSequence = 0;
+    quint64 m_udpPackets = 0;
+    quint64 m_udpBadPayloads = 0;
+    bool m_udpActive = false;
 
     QThread m_io;
     QThread m_disk;

@@ -28,8 +28,10 @@ struct ViewPreset {
 
 struct ViewConfig {
     bool mock = true;
+    QString source = QStringLiteral("mock");
     QString port;
     int baud = 921600;
+    int udpPort = 9870;
     int width = 1440;
     int height = 900;
     bool maximized = false;

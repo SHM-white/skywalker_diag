@@ -112,7 +112,9 @@ QJsonArray tracesToJson(const TraceStyles &traces)
 
 QJsonObject viewToJson(const ViewConfig &view)
 {
-    const QJsonObject connection{{"mock", view.mock}, {"port", view.port}, {"baud", view.baud}};
+    const QJsonObject connection{{"mock", view.mock}, {"source", view.source},
+                                 {"port", view.port}, {"baud", view.baud},
+                                 {"udpPort", view.udpPort}};
     const QJsonObject layout{
         {"width", view.width}, {"height", view.height}, {"maximized", view.maximized}, {"page", view.page},
         {"catalogWidth", view.catalogWidth}, {"catalogVisible", view.catalogVisible},
@@ -198,14 +200,22 @@ bool ViewConfig::load(const QString &path, ViewConfig &config, QString &error)
     ViewConfig next;
     const auto device = root.value("connection").toObject();
     next.mock = device.value("mock").toBool(true);
+    next.source = device.contains("source")
+        ? device.value("source").toString()
+        : (next.mock ? QStringLiteral("mock") : QStringLiteral("serial"));
     next.port = device.value("port").toString();
     next.baud = device.value("baud").toInt();
+    next.udpPort = device.contains("udpPort") ? device.value("udpPort").toInt(-1) : 9870;
     if (!device.value("mock").isBool() || !device.value("port").isString()
+        || (next.source != QStringLiteral("mock") && next.source != QStringLiteral("serial")
+            && next.source != QStringLiteral("udp"))
+        || next.udpPort < 1024 || next.udpPort > 65535
         || next.port.size() > 512 || next.port.contains(QChar::Null)
         || (next.baud != 115200 && next.baud != 921600)) {
         error = QStringLiteral("连接设置无效");
         return false;
     }
+    next.mock = next.source == QStringLiteral("mock");
     const auto layout = root.value("layout").toObject();
     next.width = layout.value("width").toInt();
     next.height = layout.value("height").toInt();
@@ -221,6 +231,8 @@ bool ViewConfig::load(const QString &path, ViewConfig &config, QString &error)
         error = QStringLiteral("窗口大小、页面或时间范围无效");
         return false;
     }
+    if (next.page == 5)
+        next.page = 0;
     next.recordDirectory = root.value("recordDirectory").toString();
     if (!tracesFromJson(root.value("traces").toArray(), next.traces, error))
         return false;

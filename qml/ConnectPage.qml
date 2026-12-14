@@ -7,7 +7,12 @@ import SkyWalker.Diag
 
 Flickable {
     id: page
+    property bool chassisLive: false
     property string pendingManualPort: ""
+    readonly property string sourceMode: Backend.view.source || (Backend.view.mock ? "mock" : "serial")
+    readonly property bool isMock: sourceMode === "mock"
+    readonly property bool isSerial: sourceMode === "serial"
+    readonly property bool isUdp: sourceMode === "udp"
     readonly property var recentManualPorts: {
         try {
             const stored = JSON.parse(portHistory.portsJson)
@@ -45,7 +50,7 @@ Flickable {
     Connections {
         target: Backend
         function onConnectionChanged() {
-            if (Backend.online && !page.mock && page.pendingManualPort
+            if (Backend.online && page.isSerial && page.pendingManualPort
                     && page.pendingManualPort === Backend.view.port) {
                 page.rememberManualPort(page.pendingManualPort)
                 page.pendingManualPort = ""
@@ -53,318 +58,344 @@ Flickable {
         }
     }
 
-    UdpPanel {
-        id: udpPanel
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 20, 1100)
-        height: Math.min(parent.height - 20, 760)
-    }
     clip: true
     contentWidth: width
     contentHeight: Math.max(height, body.implicitHeight)
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
-    readonly property bool mock: Backend.view.mock
     readonly property bool busy: Backend.connectedOrTrying
-    readonly property bool small: width < 980
-    readonly property bool stacked: width < 740
-    readonly property int pad: stacked ? 12 : small ? 16 : 22
+    readonly property bool small: width < 1020
+    readonly property bool stacked: width < 820
+    readonly property int pad: stacked ? 12 : small ? 14 : 18
 
     ColumnLayout {
         id: body
         width: page.width
         height: page.contentHeight
         spacing: 14
+
         GridLayout {
             columns: page.stacked ? 1 : 2
             Layout.fillWidth: true
-            Layout.preferredHeight: !page.stacked ? 348 : Backend.serialAvailable ? 710 : 608
-            Layout.minimumHeight: Layout.preferredHeight
+            Layout.preferredHeight: page.stacked ? 960 : Math.max(520, page.height * 0.66)
             rowSpacing: 14
             columnSpacing: 14
-            Panel {
-                Layout.fillWidth: page.stacked
-                Layout.preferredHeight: Backend.serialAvailable ? 348 : 274
-                Layout.preferredWidth: page.stacked ? 1 : Math.max(352, page.width * 0.42)
-                Layout.fillHeight: true
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: page.pad
-                    spacing: 12
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "连接方式"; color: Theme.text; font.pixelSize: 17; font.weight: Font.DemiBold }
-                        Item { Layout.fillWidth: true }
-                        Label {
-                            text: page.mock ? "本机仿真" : "UART7  ·  8N1"
-                            font.pixelSize: 12
-                            color: Theme.subtle
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        visible: Backend.serialAvailable
-                        ActionButton {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            text: "内置模拟设备"
-                            enabled: !page.busy || page.mock
-                            checked: page.mock
-                            onClicked: Backend.setMock(true)
-                        }
-                        ActionButton {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            text: Theme.mobile ? "USB 串口" : "桌面串口"
-                            enabled: Backend.serialAvailable && (!page.busy || !page.mock)
-                            checked: !page.mock
-                            onClicked: Backend.setMock(false)
-                        }
-                    }
-
-                    Rectangle {
-                        visible: page.mock
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 102
-                        color: Theme.field
-                        radius: 8
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.margins: 13
-                            spacing: 12
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-                                Label { text: "无需外接硬件"; color: Theme.accent; font.weight: Font.DemiBold }
-                                Label {
-                                    Layout.fillWidth: true
-                                    wrapMode: Text.Wrap
-                                    text: "提供 16 路模拟变量和 2 个可写参数。首次连接将订阅前 8 路，每路 100 Hz。"
-                                    color: Theme.muted
-                                    font.pixelSize: 12
-                                    lineHeight: 1.25
-                                }
-                            }
-                            Column {
-                                visible: !page.small
-                                spacing: 4
-                                Repeater {
-                                    model: [44, 28, 54, 36, 22, 48, 34]
-                                    delegate: Rectangle {
-                                        required property int modelData
-                                        width: modelData
-                                        height: 4
-                                        radius: 2
-                                        color: Theme.accent
-                                        opacity: modelData / 62
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    ColumnLayout {
-                        visible: !page.mock
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: !Theme.mobile ? 143 : 102
-                        spacing: 7
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label { text: "端口"; color: Theme.muted; Layout.preferredWidth: 46 }
-                            Choice {
-                                id: port
-                                Layout.fillWidth: true
-                                enabled: !page.busy
-                                model: Backend.ports
-                                currentIndex: Backend.ports.indexOf(Backend.view.port)
-                                displayText: Backend.view.port || "未找到串口"
-                                onActivated: function(i) {
-                                    page.pendingManualPort = ""
-                                    Backend.setPort(textAt(i))
-                                }
-                            }
-                            ActionButton { text: "刷新"; enabled: !page.busy; onClicked: Backend.refreshPorts() }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label { text: "波特率"; color: Theme.muted; Layout.preferredWidth: 46 }
-                            Choice {
-                                Layout.fillWidth: true
-                                model: ["115200", "921600"]
-                                enabled: !page.busy
-                                currentIndex: Backend.view.baud === 115200 ? 0 : 1
-                                onActivated: function(i) { Backend.setBaud(i === 0 ? 115200 : 921600) }
-                            }
-                            Label { text: "无流控"; color: Theme.subtle; font.pixelSize: 12 }
-                        }
-                        RowLayout {
-                            visible: !Theme.mobile
-                            Layout.fillWidth: true
-                            Label { text: "手填"; color: Theme.muted; Layout.preferredWidth: 46 }
-                            Field {
-                                id: manualPort
-                                Layout.fillWidth: true
-                                enabled: !page.busy
-                                maximumLength: 512
-                                placeholderText: Qt.platform.os === "windows" ? "COM12" : "/dev/pts/7 或绝对路径"
-                                text: Backend.ports.indexOf(Backend.view.port) < 0 ? Backend.view.port : ""
-                                Accessible.name: "自定义串口名称或路径"
-                                onEditingFinished: if (text.trim().length) page.chooseManualPort(text)
-                            }
-                            ActionButton {
-                                text: "历史"
-                                compact: true
-                                enabled: !page.busy && page.recentManualPorts.length > 0
-                                Accessible.name: "手填串口历史"
-                                onClicked: recentPortsMenu.open()
-                                Menu {
-                                    id: recentPortsMenu
-                                    x: parent.width - width
-                                    y: parent.height
-                                    width: Math.min(page.width - 20, 420)
-                                    Instantiator {
-                                        model: page.recentManualPorts
-                                        delegate: MenuItem {
-                                            required property string modelData
-                                            text: modelData
-                                            onTriggered: page.chooseManualPort(modelData)
-                                        }
-                                        onObjectAdded: function(index, item) { recentPortsMenu.insertItem(index, item) }
-                                        onObjectRemoved: function(index, item) { recentPortsMenu.removeItem(item) }
-                                    }
-                                    MenuSeparator {}
-                                    MenuItem {
-                                        text: "清空串口历史"
-                                        onTriggered: {
-                                            portHistory.portsJson = "[]"
-                                            portHistory.sync()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Label {
-                        id: detail
-                        Layout.fillWidth: true
-                        text: Backend.phase === "idle" && !page.mock && Backend.ports.length === 0 && !Backend.view.port
-                              ? "未枚举到串口，请连接设备后刷新" : Backend.detail
-                        textFormat: Text.PlainText
-                        color: Backend.online ? Theme.accent : Backend.phase === "retry" ? Theme.amber : Theme.muted
-                        maximumLineCount: 2
-                        wrapMode: Text.Wrap
-                        elide: Text.ElideRight
-                        HoverHandler { id: detailHover }
-                        ToolTip.visible: detailHover.hovered
-                        ToolTip.text: detail.text
-                    }
-                    Item { Layout.fillHeight: true }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        ActionButton {
-                            Layout.fillWidth: true
-                            primary: !page.busy
-                            danger: page.busy
-                            text: Backend.online ? "断开连接" : page.busy ? "停止连接"
-                                  : page.mock ? "连接模拟设备" : "连接串口"
-                            enabled: Backend.phase !== "closing" && (page.busy || page.mock || !!Backend.view.port || (manualPort.visible && !!manualPort.text.trim()))
-                            onClicked: {
-                                if (page.busy) {
-                                    Backend.disconnectDevice()
-                                } else {
-                                    if (!page.mock && manualPort.visible && manualPort.text.trim()
-                                            && (manualPort.activeFocus || manualPort.text.trim() === Backend.view.port))
-                                        page.chooseManualPort(manualPort.text)
-                                    if (page.mock)
-                                        page.pendingManualPort = ""
-                                    Backend.connectDevice()
-                                }
-                            }
-                        }
-                        ActionButton {
-                            visible: !page.busy
-                            Layout.fillWidth: true
-                            text: "UDP 曲线"
-                            onClicked: udpPanel.open()
-                        }
-                        ActionButton {
-                            visible: Backend.online
-                            Layout.fillWidth: true
-                            primary: true
-                            text: "查看实时变量"
-                            onClicked: Backend.setPage(1)
-                        }
-                    }
-                }
-            }
 
             Panel {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 320
-                Layout.fillHeight: true
-                ColumnLayout {
+                Layout.preferredWidth: page.stacked ? 1 : Math.max(420, page.width * 0.57)
+                Layout.preferredHeight: page.stacked ? 470 : 520
+                Layout.fillHeight: !page.stacked
+                Loader {
                     anchors.fill: parent
-                    anchors.margins: page.pad
-                    spacing: 15
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label { text: "设备信息"; color: Theme.text; font.pixelSize: 17; font.weight: Font.DemiBold }
-                        Item { Layout.fillWidth: true }
+                    anchors.margins: page.stacked ? 10 : 14
+                    active: page.chassisLive
+                    asynchronous: true
+                    sourceComponent: ChassisPage {}
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.preferredWidth: page.stacked ? 1 : Math.max(330, page.width * 0.43)
+                Layout.fillHeight: !page.stacked
+                spacing: 14
+
+                Panel {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: page.isSerial ? (Theme.mobile ? 286 : 318) : 254
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: page.pad
+                        spacing: 10
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "数据源连接"; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold }
+                            Item { Layout.fillWidth: true }
+                            Label {
+                                text: page.isMock ? "本机仿真" : page.isUdp ? "127.0.0.1 · JSON" : "UART7 · 8N1"
+                                font.pixelSize: 12
+                                color: Theme.subtle
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            ActionButton {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                compact: true
+                                text: "模拟设备"
+                                enabled: !page.busy || page.isMock
+                                checked: page.isMock
+                                onClicked: Backend.setSource("mock")
+                            }
+                            ActionButton {
+                                visible: Backend.serialAvailable
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                compact: true
+                                text: Theme.mobile ? "USB 串口" : "桌面串口"
+                                enabled: Backend.serialAvailable && (!page.busy || page.isSerial)
+                                checked: page.isSerial
+                                onClicked: Backend.setSource("serial")
+                            }
+                            ActionButton {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                compact: true
+                                text: "UDP JSON"
+                                enabled: !page.busy || page.isUdp
+                                checked: page.isUdp
+                                onClicked: Backend.setSource("udp")
+                            }
+                        }
+
+                        Rectangle {
+                            visible: page.isMock
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 82
+                            color: Theme.field
+                            radius: 8
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                spacing: 4
+                                Label { text: "无需外接硬件"; color: Theme.accent; font.weight: Font.DemiBold; font.pixelSize: 13 }
+                                Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    text: "模拟全车 14 路电机状态、曲线变量与 2 个可写参数，可直接体验 3D 诊断与实时绘图。"
+                                    color: Theme.muted
+                                    font.pixelSize: 12
+                                    lineHeight: 1.2
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            visible: page.isSerial
+                            Layout.fillWidth: true
+                            spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: "端口"; color: Theme.muted; Layout.preferredWidth: 44 }
+                                Choice {
+                                    id: port
+                                    Layout.fillWidth: true
+                                    enabled: !page.busy
+                                    model: Backend.ports
+                                    currentIndex: Backend.ports.indexOf(Backend.view.port)
+                                    displayText: Backend.view.port || "未找到串口"
+                                    onActivated: function(i) {
+                                        page.pendingManualPort = ""
+                                        Backend.setPort(textAt(i))
+                                    }
+                                }
+                                ActionButton { text: "刷新"; compact: true; enabled: !page.busy; onClicked: Backend.refreshPorts() }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: "波特率"; color: Theme.muted; Layout.preferredWidth: 44 }
+                                Choice {
+                                    Layout.fillWidth: true
+                                    model: ["115200", "921600"]
+                                    enabled: !page.busy
+                                    currentIndex: Backend.view.baud === 115200 ? 0 : 1
+                                    onActivated: function(i) { Backend.setBaud(i === 0 ? 115200 : 921600) }
+                                }
+                                Label { text: "无流控"; color: Theme.subtle; font.pixelSize: 12 }
+                            }
+                            RowLayout {
+                                visible: !Theme.mobile
+                                Layout.fillWidth: true
+                                Label { text: "手填"; color: Theme.muted; Layout.preferredWidth: 44 }
+                                Field {
+                                    id: manualPort
+                                    Layout.fillWidth: true
+                                    enabled: !page.busy
+                                    maximumLength: 512
+                                    placeholderText: Qt.platform.os === "windows" ? "COM12" : "/dev/pts/7 或绝对路径"
+                                    text: Backend.ports.indexOf(Backend.view.port) < 0 ? Backend.view.port : ""
+                                    Accessible.name: "自定义串口名称或路径"
+                                    onEditingFinished: if (text.trim().length) page.chooseManualPort(text)
+                                }
+                                ActionButton {
+                                    text: "历史"
+                                    compact: true
+                                    enabled: !page.busy && page.recentManualPorts.length > 0
+                                    Accessible.name: "手填串口历史"
+                                    onClicked: recentPortsMenu.open()
+                                    Menu {
+                                        id: recentPortsMenu
+                                        x: parent.width - width
+                                        y: parent.height
+                                        width: Math.min(page.width - 20, 420)
+                                        Instantiator {
+                                            model: page.recentManualPorts
+                                            delegate: MenuItem {
+                                                required property string modelData
+                                                text: modelData
+                                                onTriggered: page.chooseManualPort(modelData)
+                                            }
+                                            onObjectAdded: function(index, item) { recentPortsMenu.insertItem(index, item) }
+                                            onObjectRemoved: function(index, item) { recentPortsMenu.removeItem(item) }
+                                        }
+                                        MenuSeparator {}
+                                        MenuItem {
+                                            text: "清空串口历史"
+                                            onTriggered: {
+                                                portHistory.portsJson = "[]"
+                                                portHistory.sync()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            visible: page.isUdp
+                            Layout.fillWidth: true
+                            spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: "端口"; color: Theme.muted; Layout.preferredWidth: 44 }
+                                Field {
+                                    id: udpPortField
+                                    Layout.fillWidth: true
+                                    enabled: !page.busy
+                                    text: String(Backend.view.udpPort || 9870)
+                                    validator: IntValidator { bottom: 1024; top: 65535 }
+                                    inputMethodHints: Qt.ImhDigitsOnly
+                                    Accessible.name: "本机 UDP 监听端口"
+                                    onEditingFinished: if (acceptableInput) Backend.setUdpPort(Number(text))
+                                }
+                                Label { text: "仅本机"; color: Theme.subtle; font.pixelSize: 12 }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: "PlotJuggler 同类 UDP JSON（只读）：每个数据报为一个 JSON 对象，自动接入实时曲线与 3D 视图。"
+                                color: Theme.muted
+                                font.pixelSize: 12
+                            }
+                        }
+
                         Label {
-                            text: Backend.device.protocol ? "握手完成" : "等待 HELLO"
-                            color: Backend.device.protocol ? Theme.accent : Theme.subtle
-                            font.pixelSize: 12
+                            id: detail
+                            Layout.fillWidth: true
+                            text: Backend.phase === "idle" && page.isSerial && Backend.ports.length === 0 && !Backend.view.port
+                                  ? "未枚举到串口，请连接设备后刷新" : Backend.detail
+                            textFormat: Text.PlainText
+                            color: Backend.online ? Theme.accent : Backend.phase === "retry" ? Theme.amber : Theme.muted
+                            maximumLineCount: 2
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideRight
+                            HoverHandler { id: detailHover }
+                            ToolTip.visible: detailHover.hovered
+                            ToolTip.text: detail.text
+                        }
+                        Item { Layout.fillHeight: true }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            ActionButton {
+                                Layout.fillWidth: true
+                                primary: !page.busy
+                                danger: page.busy
+                                text: Backend.online ? (Backend.readOnlySource ? "停止监听" : "断开连接")
+                                      : page.busy ? "停止连接"
+                                      : page.isMock ? "连接模拟设备"
+                                      : page.isUdp ? "开始 UDP 监听" : "连接串口"
+                                enabled: Backend.phase !== "closing" && (
+                                    page.busy || page.isMock
+                                    || (page.isUdp && udpPortField.acceptableInput)
+                                    || (page.isSerial && (!!Backend.view.port || (manualPort.visible && !!manualPort.text.trim())))
+                                )
+                                onClicked: {
+                                    if (page.busy) {
+                                        Backend.disconnectDevice()
+                                    } else {
+                                        if (page.isUdp && udpPortField.acceptableInput)
+                                            Backend.setUdpPort(Number(udpPortField.text))
+                                        if (page.isSerial && manualPort.visible && manualPort.text.trim()
+                                                && (manualPort.activeFocus || manualPort.text.trim() === Backend.view.port))
+                                            page.chooseManualPort(manualPort.text)
+                                        if (!page.isSerial)
+                                            page.pendingManualPort = ""
+                                        Backend.connectDevice()
+                                    }
+                                }
+                            }
+                            ActionButton {
+                                visible: Backend.online
+                                Layout.fillWidth: true
+                                primary: true
+                                text: "查看实时变量"
+                                onClicked: Backend.setPage(1)
+                            }
                         }
                     }
-                    GridLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        columns: 2
-                        columnSpacing: 16
-                        rowSpacing: 10
-                        Readout {
-                            caption: "协议版本"
-                            value: Backend.device.protocol ? "SirinLink V" + Backend.device.protocol : "—"
-                            tone: Backend.device.protocol ? Theme.accent : Theme.text
-                            Layout.preferredWidth: 1
+                }
+
+                Panel {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 196
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: page.pad
+                        spacing: 10
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "设备信息"; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold }
+                            Item { Layout.fillWidth: true }
+                            Label {
+                                text: Backend.readOnlySource ? "只读监听"
+                                      : Backend.device.protocol ? "握手完成" : "等待 HELLO"
+                                color: (Backend.readOnlySource || Backend.device.protocol) ? Theme.accent : Theme.subtle
+                                font.pixelSize: 12
+                            }
                         }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            columns: 2
+                            columnSpacing: 14
+                            rowSpacing: 8
+                            Readout {
+                                caption: "协议"
+                                value: Backend.readOnlySource ? "UDP JSON"
+                                       : Backend.device.protocol ? "SirinLink V" + Backend.device.protocol : "—"
+                                tone: (Backend.readOnlySource || Backend.device.protocol) ? Theme.accent : Theme.text
+                                Layout.preferredWidth: 1
+                            }
+                            Readout {
+                                caption: "能力位  caps"
+                                value: Theme.display(Backend.device.caps)
+                                monospace: true
+                                Layout.preferredWidth: 1
+                            }
+                            Readout {
+                                caption: "变量目录哈希"
+                                value: Theme.display(Backend.device.catalogHash)
+                                monospace: true
+                                Layout.preferredWidth: 1
+                            }
+                            Readout {
+                                caption: "配置布局哈希"
+                                value: Theme.display(Backend.device.layoutHash)
+                                monospace: true
+                                Layout.preferredWidth: 1
+                            }
+                        }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
                         Readout {
-                            caption: "能力位  caps"
-                            value: Theme.display(Backend.device.caps)
+                            caption: Backend.readOnlySource ? "监听地址" : "设备序列号"
+                            value: Theme.display(Backend.device.serial)
+                            hint: Backend.device.serialHex || ""
                             monospace: true
-                            Layout.preferredWidth: 1
                         }
-                        Readout {
-                            caption: "最大载荷"
-                            value: Backend.device.maxPayload ? Backend.device.maxPayload + " B" : "—"
-                            Layout.preferredWidth: 1
-                        }
-                        Readout {
-                            caption: "发送槽 / 请求缓存"
-                            value: Backend.device.protocol ? Backend.device.slots + " / " + Backend.device.cache : "—"
-                            Layout.preferredWidth: 1
-                        }
-                        Readout {
-                            caption: "变量目录哈希"
-                            value: Theme.display(Backend.device.catalogHash)
-                            monospace: true
-                            Layout.preferredWidth: 1
-                        }
-                        Readout {
-                            caption: "配置布局哈希"
-                            value: Theme.display(Backend.device.layoutHash)
-                            monospace: true
-                            Layout.preferredWidth: 1
-                        }
-                    }
-                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
-                    Readout {
-                        caption: "设备序列号"
-                        value: Theme.display(Backend.device.serial)
-                        hint: Backend.device.serialHex || ""
-                        monospace: true
                     }
                 }
             }
@@ -374,12 +405,12 @@ Flickable {
             columns: page.stacked ? 1 : 2
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: page.stacked ? 594 : 265
-            Layout.preferredHeight: page.stacked ? 594 : 290
+            Layout.minimumHeight: page.stacked ? 540 : 250
+            Layout.preferredHeight: page.stacked ? 540 : 265
             rowSpacing: 14
             columnSpacing: 14
             Panel {
-                Layout.fillWidth: page.stacked
+                Layout.fillWidth: true
                 Layout.preferredWidth: page.stacked ? 1 : Math.max(352, page.width * 0.42)
                 Layout.fillHeight: true
                 ColumnLayout {
@@ -392,7 +423,7 @@ Flickable {
                         ActionButton {
                             compact: true
                             text: "清零设备 QoS"
-                            enabled: Backend.online
+                            enabled: Backend.online && !Backend.readOnlySource
                             hint: "只清除设备收发计数，主机统计按会话累计"
                             onClicked: Backend.resetQos()
                         }
@@ -422,7 +453,7 @@ Flickable {
                         Field {
                             id: echo
                             Layout.fillWidth: true
-                            enabled: Backend.online
+                            enabled: Backend.online && !Backend.readOnlySource
                             text: "SkyWalker"
                             maximumLength: 118
                             placeholderText: "输入回显内容"
@@ -430,7 +461,7 @@ Flickable {
                         }
                         ActionButton {
                             text: "校验回显"
-                            enabled: Backend.online
+                            enabled: Backend.online && !Backend.readOnlySource
                             onClicked: Backend.echo(echo.text)
                         }
                     }
@@ -442,7 +473,7 @@ Flickable {
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: page.pad
-                    spacing: 13
+                    spacing: 12
                     RowLayout {
                         Label { text: "会话记录"; font.pixelSize: 16; font.weight: Font.DemiBold; color: Theme.text }
                         Item { Layout.fillWidth: true }

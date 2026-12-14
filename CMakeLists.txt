@@ -50,7 +50,6 @@ set(qml_files
     qml/RecordPage.qml
     qml/ReplayPage.qml
     qml/ChassisPage.qml
-    qml/UdpPanel.qml
     qml/components/Theme.qml
     qml/components/Panel.qml
     qml/components/ActionButton.qml
@@ -78,7 +77,6 @@ qt_add_qml_module(skywalker_diag
     SOURCES
         src/model/catalog_model.h src/model/catalog_model.cpp
         src/model/parameter_model.h src/model/parameter_model.cpp
-        src/ui/udp_scope.h src/ui/udp_scope.cpp
         src/ui/plot_item.h src/ui/plot_item.cpp
         src/ui/chassis_geometry.h src/ui/chassis_geometry.cpp
         src/ui/app_controller.h src/ui/app_controller.cpp

@@ -3,6 +3,10 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QHostAddress>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMap>
 #include <QMetaObject>
 #include <QSet>
 #include <QStandardPaths>
@@ -36,6 +40,28 @@ QString filePath(const QUrl &url)
 #endif
     return url.isLocalFile() ? QDir::cleanPath(url.toLocalFile()) : QString();
 }
+
+constexpr int MaxUdpChannels = 64;
+constexpr int MaxUdpPacket = 8192;
+
+void flattenUdpJson(const QJsonObject &object, const QString &prefix,
+                    QMap<QString, double> &out, int depth)
+{
+    if (depth > 5)
+        return;
+    for (auto it = object.constBegin(); it != object.constEnd() && out.size() < MaxUdpChannels; ++it) {
+        const auto key = prefix + it.key();
+        if (key.isEmpty() || key.size() > 96 || key.contains(QChar::Null))
+            continue;
+        const auto value = it.value();
+        if (value.isObject())
+            flattenUdpJson(value.toObject(), key + QLatin1Char('/'), out, depth + 1);
+        else if (value.isBool())
+            out.insert(key, value.toBool() ? 1.0 : 0.0);
+        else if (value.isDouble() && std::isfinite(value.toDouble()) && std::abs(value.toDouble()) < 1e30)
+            out.insert(key, value.toDouble());
+    }
+}
 }
 
 AppController::AppController(QObject *parent)
@@ -47,6 +73,8 @@ AppController::AppController(QObject *parent)
     m_saveTimer->setSingleShot(true);
     m_saveTimer->setInterval(450);
     connect(m_saveTimer, &QTimer::timeout, this, &AppController::persist);
+    m_udpTimer.setInterval(40);
+    connect(&m_udpTimer, &QTimer::timeout, this, &AppController::drainUdp);
     const auto path = ViewConfig::lastPath();
     restore(QFileInfo::exists(path) ? path : Example, true);
     const auto presetsPath = ViewConfig::presetsPath();
@@ -90,6 +118,9 @@ void AppController::shutdown()
         return;
     m_exiting = true;
     m_saveTimer->stop();
+    m_udpTimer.stop();
+    m_udpSocket.close();
+    m_udpActive = false;
     persist();
     // Only application shutdown waits. Drain I/O before the disk barrier so
     // even the final partial batch arrives before metadata is committed.
@@ -377,9 +408,20 @@ void AppController::refreshPorts()
 
 void AppController::setMock(bool mock)
 {
-    if (connectedOrTrying() || (!mock && !serialAvailable()))
+    setSource(mock ? QStringLiteral("mock") : QStringLiteral("serial"));
+}
+
+void AppController::setSource(const QString &source)
+{
+    if (connectedOrTrying())
         return;
-    m_view.mock = mock;
+    if (source != QStringLiteral("mock") && source != QStringLiteral("serial")
+        && source != QStringLiteral("udp"))
+        return;
+    if (source == QStringLiteral("serial") && !serialAvailable())
+        return;
+    m_view.source = source;
+    m_view.mock = source == QStringLiteral("mock");
     remember();
 }
 
@@ -399,23 +441,38 @@ void AppController::setBaud(int baud)
     remember();
 }
 
+void AppController::setUdpPort(int port)
+{
+    if (connectedOrTrying() || port < 1024 || port > 65535)
+        return;
+    if (m_view.udpPort != port) {
+        m_view.udpPort = port;
+        remember();
+    }
+}
+
 void AppController::connectDevice()
 {
     if (connectedOrTrying() || m_exiting)
         return;
-    if (!m_view.mock && (!serialAvailable() || m_view.port.isEmpty())) {
-        announce(QStringLiteral("请先选择串口或使用模拟设备"), true);
+    if (m_view.source == QStringLiteral("udp")) {
+        startUdp();
         return;
     }
-    m_serialBaud = m_view.mock ? 0 : m_view.baud;
-    m_endpoint = m_view.mock ? QStringLiteral("内置模拟设备")
+    const bool isMock = m_view.source == QStringLiteral("mock");
+    if (!isMock && (!serialAvailable() || m_view.port.isEmpty())) {
+        announce(QStringLiteral("请先选择串口或切换数据源"), true);
+        return;
+    }
+    m_serialBaud = isMock ? 0 : m_view.baud;
+    m_endpoint = isMock ? QStringLiteral("内置模拟设备")
         : QStringLiteral("%1 · %2").arg(m_view.port).arg(m_view.baud);
     m_phase = QStringLiteral("opening");
     m_detail = QStringLiteral("正在打开连接");
     emit connectionChanged();
     QMetaObject::invokeMethod(m_session,
-        [s = m_session, mock = m_view.mock, port = m_view.port, baud = m_view.baud] {
-            s->connectDevice(mock, port, baud);
+        [s = m_session, isMock, port = m_view.port, baud = m_view.baud] {
+            s->connectDevice(isMock, port, baud);
         }, Qt::QueuedConnection);
 }
 
@@ -423,15 +480,149 @@ void AppController::disconnectDevice()
 {
     if (!connectedOrTrying() || m_exiting)
         return;
+    if (m_udpActive) {
+        stopUdp(QStringLiteral("已停止 UDP 监听"));
+        return;
+    }
     m_phase = QStringLiteral("closing");
     m_detail = QStringLiteral("正在断开");
     emit connectionChanged();
     QMetaObject::invokeMethod(m_session, [s = m_session] { s->disconnectDevice(); }, Qt::QueuedConnection);
 }
 
+void AppController::startUdp()
+{
+    m_udpTimer.stop();
+    m_udpSocket.close();
+    if (!m_udpSocket.bind(QHostAddress::LocalHost, quint16(m_view.udpPort), QAbstractSocket::DontShareAddress)) {
+        announce(QStringLiteral("无法监听 127.0.0.1:%1 · %2").arg(m_view.udpPort).arg(m_udpSocket.errorString()), true);
+        return;
+    }
+    m_udpActive = true;
+    m_udpChannels.clear();
+    m_udpDefs.clear();
+    m_udpSequence = 0;
+    m_udpPackets = 0;
+    m_udpBadPayloads = 0;
+    m_catalog->populate({}, {}, true);
+    m_chassisChannels = {};
+    m_actualRates.clear();
+    m_baseRates.clear();
+    m_parameters->populate({});
+    m_ratesBusy = m_paramsBusy = m_paramError = false;
+    m_paramResult.clear();
+    m_serialBaud = 0;
+    m_reconnects = 0;
+    m_endpoint = QStringLiteral("UDP 127.0.0.1:%1").arg(m_view.udpPort);
+    m_phase = QStringLiteral("live");
+    m_detail = QStringLiteral("正在监听 UDP JSON · 等待数据包");
+    m_device = {{"protocol", QStringLiteral("UDP JSON")},
+                {"serial", QStringLiteral("127.0.0.1:%1").arg(m_view.udpPort)}};
+    m_stats = {{"frames", 0}, {"events", 0}, {"badPayloads", 0}};
+    m_udpClock.start();
+    m_udpTimer.start();
+    log(QStringLiteral("UDP JSON 监听中 · 127.0.0.1:%1").arg(m_view.udpPort));
+    emit connectionChanged();
+    emit deviceChanged();
+    emit statsChanged();
+    emit busyChanged();
+}
+
+void AppController::stopUdp(const QString &detail)
+{
+    m_udpTimer.stop();
+    m_udpSocket.close();
+    m_udpActive = false;
+    m_udpChannels.clear();
+    m_udpDefs.clear();
+    m_phase = QStringLiteral("idle");
+    m_detail = detail;
+    m_endpoint.clear();
+    m_catalog->populate({}, {});
+    m_chassisChannels = {};
+    m_device.clear();
+    m_stats.clear();
+    log(detail);
+    emit connectionChanged();
+    emit deviceChanged();
+    emit statsChanged();
+}
+
+void AppController::drainUdp()
+{
+    if (!m_udpActive || m_exiting)
+        return;
+    const qint64 elapsed = m_udpClock.nsecsElapsed() / 1000;
+    sl::Samples batch;
+    bool schemaChanged = false;
+    bool hadPacket = false;
+    for (int i = 0; i < 32 && m_udpSocket.hasPendingDatagrams(); ++i) {
+        const auto size = m_udpSocket.pendingDatagramSize();
+        QByteArray data(qMin<qint64>(qMax<qint64>(size, 1), MaxUdpPacket), Qt::Uninitialized);
+        const auto got = m_udpSocket.readDatagram(data.data(), data.size());
+        if (got <= 0 || size > MaxUdpPacket) {
+            ++m_udpBadPayloads;
+            continue;
+        }
+        data.resize(got);
+        const auto doc = QJsonDocument::fromJson(data);
+        if (!doc.isObject()) {
+            ++m_udpBadPayloads;
+            continue;
+        }
+        QMap<QString, double> values;
+        flattenUdpJson(doc.object(), {}, values, 0);
+        if (values.isEmpty()) {
+            ++m_udpBadPayloads;
+            continue;
+        }
+        hadPacket = true;
+        ++m_udpPackets;
+        for (auto it = values.cbegin(); it != values.cend(); ++it) {
+            if (!m_udpChannels.contains(it.key()) && m_udpDefs.size() < MaxUdpChannels) {
+                const auto index = quint16(m_udpDefs.size());
+                m_udpChannels.insert(it.key(), index);
+                m_udpDefs.append(sl::Channel{index, sl::Type::Float, 200, 50, 2, it.key(), {}});
+                schemaChanged = true;
+            }
+        }
+        if (schemaChanged) {
+            m_catalog->populate(m_udpDefs, m_view.traces, true);
+            setChassisChannels(m_udpDefs);
+            m_detail = QStringLiteral("UDP JSON 就绪 · %1 路变量").arg(m_udpDefs.size());
+            emit connectionChanged();
+            schemaChanged = false;
+        }
+        ++m_udpSequence;
+        for (auto it = values.cbegin(); it != values.cend(); ++it) {
+            const auto key = m_udpChannels.constFind(it.key());
+            if (key != m_udpChannels.cend())
+                batch.append(sl::Sample{key.value(), sl::Type::Float, true, m_udpSequence,
+                                        quint64(elapsed), it.value(), elapsed, 0});
+        }
+    }
+    if (!batch.isEmpty()) {
+        m_catalog->append(batch);
+        if (m_chassisVisible) {
+            for (const auto &sample : batch)
+                for (auto &channel : m_chassisChannels)
+                    if (channel.index == sample.index && sample.type == sl::Type::Float) {
+                        channel.latest = sample;
+                        channel.received = true;
+                        break;
+                    }
+        }
+    }
+    m_catalog->advance(elapsed);
+    if (hadPacket || m_udpBadPayloads) {
+        m_stats = {{"frames", m_udpPackets}, {"events", m_udpPackets}, {"badPayloads", m_udpBadPayloads}};
+        emit statsChanged();
+    }
+}
+
 void AppController::post(const std::function<void(sl::Client *)> &fn)
 {
-    if (!online() || m_exiting)
+    if (!online() || m_udpActive || m_exiting)
         return;
     QMetaObject::invokeMethod(m_session, [s = m_session, epoch = m_epoch, fn] {
         if (s->current(epoch))
@@ -441,7 +632,7 @@ void AppController::post(const std::function<void(sl::Client *)> &fn)
 
 void AppController::applyRates()
 {
-    if (!online() || m_ratesBusy)
+    if (!online() || m_udpActive || m_ratesBusy)
         return;
     if (!m_catalog->rateError().isEmpty()) {
         announce(m_catalog->rateError(), true);
@@ -499,7 +690,8 @@ QVariantList AppController::chassisStatus() const
     for (const auto &channel : m_chassisChannels) {
         // Invalid *received* feedback means offline/unavailable at the source.
         // Missing or stale data (including a disconnected USB link) stays unknown.
-        const bool fresh = online() && channel.received && m_actualRates.contains(channel.index)
+        const bool subscribed = m_udpActive || m_actualRates.contains(channel.index);
+        const bool fresh = online() && channel.received && subscribed
                            && m_catalog->nowUs() - channel.latest.elapsedUs <= 1'000'000;
         result.append(!fresh ? 0 : channel.latest.valid ? 1 : 2);
     }
@@ -513,7 +705,7 @@ bool AppController::chassisDetailCandidate() const
 
 void AppController::syncRates(bool userAction)
 {
-    if (!online())
+    if (!online() || m_udpActive)
         return;
     if (m_ratesBusy) {
         m_rateSyncPending = true;
@@ -546,7 +738,7 @@ void AppController::syncRates(bool userAction)
 
 void AppController::cancelAll()
 {
-    if (online() && !m_ratesBusy) {
+    if (online() && !m_udpActive && !m_ratesBusy) {
         m_catalog->preset(0);
         applyRates();
     }
@@ -554,7 +746,7 @@ void AppController::cancelAll()
 
 void AppController::readParameters()
 {
-    if (!online() || m_paramsBusy)
+    if (!online() || m_udpActive || m_paramsBusy)
         return;
     m_paramsBusy = true;
     m_paramError = false;
@@ -565,7 +757,7 @@ void AppController::readParameters()
 
 void AppController::writeParameters()
 {
-    if (!online() || m_paramsBusy || !m_parameters->canWrite())
+    if (!online() || m_udpActive || m_paramsBusy || !m_parameters->canWrite())
         return;
     m_paramsBusy = true;
     m_paramError = false;
@@ -586,7 +778,8 @@ void AppController::resetQos()
 
 QVariantMap AppController::view() const
 {
-    return {{"mock", m_view.mock}, {"port", m_view.port}, {"baud", m_view.baud},
+    return {{"mock", m_view.mock}, {"source", m_view.source}, {"port", m_view.port},
+            {"baud", m_view.baud}, {"udpPort", m_view.udpPort},
             {"width", m_view.width}, {"height", m_view.height}, {"maximized", m_view.maximized},
             {"page", m_view.page}, {"catalogWidth", m_view.catalogWidth},
             {"catalogVisible", m_view.catalogVisible}, {"stacked", m_view.stacked},
@@ -600,7 +793,7 @@ QString AppController::configPath() const
 
 void AppController::setPage(int page)
 {
-    if (page >= 0 && page <= 5 && page != m_view.page) {
+    if (page >= 0 && page <= 4 && page != m_view.page) {
         m_view.page = page;
         remember();
     }
@@ -703,8 +896,10 @@ void AppController::restore(const QString &path, bool startup)
         m_saveAllowed = true;
     }
     m_view = std::move(next);
-    if (!serialAvailable())
+    if (!serialAvailable() && m_view.source == QStringLiteral("serial")) {
+        m_view.source = QStringLiteral("mock");
         m_view.mock = true;
+    }
     defaultFolder();
     if (!startup) {
         m_catalog->applyStyles(m_view.traces);
@@ -939,6 +1134,10 @@ void AppController::startRecording(int minutes, int mebibytes)
 {
     if (!online() || m_recording.value("state").toString() != QStringLiteral("idle"))
         return;
+    if (m_udpActive) {
+        announce(QStringLiteral("UDP JSON 只读源暂不支持录制"), true);
+        return;
+    }
     if (minutes < 0 || mebibytes < 0) {
         announce(QStringLiteral("录制上限不能为负数"), true);
         return;

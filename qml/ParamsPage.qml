@@ -11,19 +11,21 @@ Item {
 
     Panel {
         anchors.fill: parent
-        visible: !Backend.online
+        visible: !Backend.online || Backend.readOnlySource
         EmptyState {
             anchors.fill: parent
-            heading: "等待参数目录"
-            detail: "连接后将自动读取参数定义、当前值和设备配置状态。"
-            actionText: "前往设备连接"
+            heading: Backend.readOnlySource ? "UDP JSON 只读模式" : "等待参数目录"
+            detail: Backend.readOnlySource
+                    ? "当前使用本机 UDP JSON 单向推流，不支持设备参数读写。"
+                    : "连接后将自动读取参数定义、当前值和设备配置状态。"
+            actionText: "前往整车总览"
             onActivated: Backend.setPage(0)
         }
     }
 
     ColumnLayout {
         anchors.fill: parent
-        visible: Backend.online
+        visible: Backend.online && !Backend.readOnlySource
         spacing: 13
         Panel {
             Layout.fillWidth: true

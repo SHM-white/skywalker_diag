@@ -101,8 +101,8 @@ Flickable {
                         Layout.preferredWidth: 134
                         primary: page.idle
                         danger: !page.idle
-                        text: page.idle ? (Backend.online ? "开始录制" : "前往连接") : "停止录制"
-                        enabled: page.idle || page.recording
+                        text: page.idle ? (Backend.readOnlySource ? "UDP 暂不支持" : Backend.online ? "开始录制" : "前往连接") : "停止录制"
+                        enabled: page.recording || (page.idle && !Backend.readOnlySource)
                         onClicked: {
                             if (page.recording)
                                 Backend.stopRecording()
