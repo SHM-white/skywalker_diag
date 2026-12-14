@@ -91,9 +91,12 @@ def bake(path, high, output):
         lr, lt = pose(name)
         if name in steer or name in drive:
             p = BASIS @ lt * 100
-            # Place the small status dot just outboard of its motor; the link position remains model-specific.
-            p[0] += np.sign(p[0]) * (5.5 if name in drive else 3)
-            p[1] += 3.5 if name in drive else 1.0
+            if name in steer:
+                # Top cap of the steering motor mount, centered on the steer axis.
+                p[1] += 2.8 if high else 3.2
+            else:
+                # Outer hub face of the drive wheel at exact axle height.
+                p[0] += np.sign(p[0]) * 2.4
             markers.append([round(float(n), 3) for n in p])
         for visual in links[name].findall("visual"):
             r, t = origin(visual.find("origin"))
@@ -115,18 +118,19 @@ def bake(path, high, output):
             ok = length > 1e-7
             mesh.append(np.concatenate([p[ok], np.repeat((normals[ok] / length[ok, None])[:, None, :], 3, axis=1)], axis=2))
 
-    # Gimbal & shooter motor status anchors (indices 8..13):
-    # 8: big yaw, 9: small yaw, 10: pitch, 11: fric left, 12: fric right, 13: dial.
+    # Gimbal & shooter motor physical anchors (indices 8..13):
+    # 8: big yaw (turntable center), 9: small yaw (yaw shaft), 10: pitch (left motor cover),
+    # 11: fric left, 12: fric right, 13: dial (rear breech feeder).
     big_y = float((BASIS @ pose(big_yaw)[1] * 100)[1])
     small_y = float((BASIS @ pose(small_yaw)[1] * 100)[1])
     pitch_y = float((BASIS @ pose(pitch_link)[1] * 100)[1])
     upper_markers = [
-        [0.0, big_y + 4.5, 16.5],
-        [0.0, small_y + 2.0, 7.8],
-        [13.2, pitch_y + 0.5, 0.0],
-        [13.2, pitch_y + 2.8, 10.5],
-        [-13.2, pitch_y + 2.8, 10.5],
-        [0.0, pitch_y + 3.5, -20.5],
+        [0.0, big_y + 1.5, 0.0],
+        [0.0, small_y + 0.5, 0.0],
+        [7.2, pitch_y, 0.0],
+        [8.5, pitch_y + 2.5, 9.5],
+        [-8.5, pitch_y + 2.5, 9.5],
+        [0.0, pitch_y + 1.5, -13.5],
     ]
     markers.extend([[round(v, 3) for v in pt] for pt in upper_markers])
     geometry = np.concatenate(mesh).astype("<f4")
