@@ -45,7 +45,7 @@ jobs:
         with:
           version: ${{ env.QT_VERSION }}
           arch: ${{ matrix.qt_arch }}
-          modules: qtserialport
+          modules: qtserialport qtquick3d qtquicktimeline qtshadertools
           cache: true
 
       - name: Configure
@@ -100,6 +100,7 @@ jobs:
           host: all_os
           target: android
           arch: android_arm64_v8a
+          modules: qtquick3d qtquicktimeline qtshadertools
           cache: true
 
       - name: Cache Gradle
@@ -207,6 +208,7 @@ jobs:
           version: ${{ env.QT_VERSION }}
           target: ios
           arch: ios
+          modules: qtquick3d qtquicktimeline qtshadertools
           cache: true
 
       - name: Configure iOS device build

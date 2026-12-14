@@ -33,7 +33,7 @@ ApplicationWindow {
     readonly property bool narrow: width < 1150
     readonly property int railWidth: compact ? 0 : narrow ? 126 : 164
     readonly property int edge: compact ? 8 : narrow ? 14 : 22
-    readonly property var sections: ["设备连接", "实时变量", "设备参数", "数据录制", "历史回放"]
+    readonly property var sections: ["设备连接", "实时变量", "设备参数", "数据录制", "历史回放", "底盘 3D"]
     readonly property color linkColor: Backend.online ? Theme.accent
                                        : Backend.connectedOrTrying ? Theme.amber : Theme.subtle
     readonly property bool capturing: Backend.recording.state !== "idle"
@@ -62,7 +62,14 @@ ApplicationWindow {
             Backend.rememberWindow(width, height, visibility === Window.Maximized)
     }
 
-    Component.onCompleted: restoreWindow()
+    readonly property bool chassisPageLive: Backend.view.page === 5
+        && visibility !== Window.Hidden && visibility !== Window.Minimized
+        && (!Theme.mobile || Qt.application.state === Qt.ApplicationActive)
+    onChassisPageLiveChanged: Backend.setChassisVisible(chassisPageLive)
+    Component.onCompleted: {
+        restoreWindow()
+        Backend.setChassisVisible(chassisPageLive)
+    }
     onWidthChanged: geometryTimer.restart()
     onHeightChanged: geometryTimer.restart()
     onVisibilityChanged: geometryTimer.restart()
@@ -328,6 +335,13 @@ ApplicationWindow {
         ParamsPage {}
         RecordPage {}
         ReplayPage {}
+        Loader {
+            id: chassisLoader
+            active: window.chassisPageLive
+            asynchronous: true
+            sourceComponent: ChassisPage {}
+        }
+
     }
 
     Rectangle {
@@ -344,7 +358,7 @@ ApplicationWindow {
             anchors.margins: 3
             spacing: 2
             Repeater {
-                model: ["连接", "曲线", "参数", "录制", "回放"]
+                model: ["连接", "曲线", "参数", "录制", "回放", "3D"]
                 delegate: ActionButton {
                     id: navButton
                     required property int index

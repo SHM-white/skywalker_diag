@@ -159,6 +159,12 @@ void AppController::wireLive()
     connect(client, &sl::Client::catalogReady, this, [this](quint32 hash, const sl::Channels &entries) {
         m_device.insert("catalogHash", sl::hex32(hash));
         m_catalog->populate(entries, m_view.traces);
+        m_actualRates.clear();
+        for (const auto &entry : entries)
+            if (entry.currentHz)
+                m_actualRates.insert(entry.index, entry.currentHz);
+        m_baseRates = m_actualRates;
+        setChassisChannels(entries);
         m_phase = QStringLiteral("live");
         m_detail = QStringLiteral("协议就绪 · %1 个变量").arg(entries.size());
         m_paramsBusy = true;
@@ -169,13 +175,27 @@ void AppController::wireLive()
         emit busyChanged();
         if (m_catalog->selectedCount() || m_catalog->activeCount())
             applyRates();
+        else
+            syncRates();
     });
     connect(client, &sl::Client::ratesDone, this,
             [this](const sl::Rates &rates, bool ok, const QString &message) {
-        m_catalog->setActual(rates);
+        m_actualRates = rates;
+        sl::Rates userRates;
+        for (auto it = m_baseRates.cbegin(); it != m_baseRates.cend(); ++it)
+            if (rates.contains(it.key()))
+                userRates.insert(it.key(), rates.value(it.key()));
+        if (!ok && m_manualRateChange)
+            m_baseRates = userRates;
+        m_catalog->setActual(userRates);
         m_ratesBusy = false;
         emit busyChanged();
-        announce(message, !ok);
+        if (m_manualRateChange || !ok)
+            announce(message, !ok);
+        if (m_rateSyncPending) {
+            m_rateSyncPending = false;
+            syncRates();
+        }
     });
     connect(client, &sl::Client::schemaReady, this,
             [this](quint32 hash, const sl::Parameters &parameters) {
@@ -202,6 +222,15 @@ void AppController::wireLive()
         if (epoch == m_epoch && online()) {
             m_catalog->append(samples);
             m_catalog->advance(elapsed);
+            if (m_chassisVisible) {
+                for (const auto &sample : samples)
+                    for (auto &channel : m_chassisChannels)
+                        if (channel.index == sample.index && sample.type == sl::Type::Float) {
+                            channel.latest = sample;
+                            channel.received = true;
+                            break;
+                        }
+            }
         }
         QMetaObject::invokeMethod(m_session, [s = m_session, epoch] { s->acknowledge(epoch); },
                                   Qt::QueuedConnection);
@@ -300,6 +329,11 @@ void AppController::resetSession(quint64 epoch, const QString &phase,
     if (!connectedOrTrying())
         m_endpoint.clear();
     m_catalog->populate({}, {});
+    m_chassisChannels = {};
+    m_actualRates.clear();
+    m_baseRates.clear();
+    m_rateSyncPending = false;
+    m_manualRateChange = false;
     m_parameters->populate({});
     m_device.clear();
     m_stats.clear();
@@ -417,9 +451,84 @@ void AppController::applyRates()
     remember(false);
     if (m_serialBaud && m_catalog->minimumBitRate() > m_serialBaud)
         log(QStringLiteral("订阅估算带宽超出当前串口速率，可能丢帧"));
+    m_baseRates = m_catalog->desiredRates();
+    syncRates(true);
+}
+
+void AppController::setChassisChannels(const sl::Channels &entries)
+{
+    m_chassisChannels = {};
+    for (int i = 0; i < int(m_chassisChannels.size()); ++i) {
+        const auto name = i < 4 ? QStringLiteral("swerve.steer%1_angle").arg(i)
+                                : QStringLiteral("swerve.drive%1_vel").arg(i - 4);
+        for (const auto &entry : entries) {
+            if (entry.name == name && entry.type == sl::Type::Float && entry.maxHz >= 5) {
+                m_chassisChannels[i].index = entry.index;
+                break;
+            }
+        }
+    }
+}
+
+void AppController::setChassisVisible(bool visible)
+{
+    if (m_chassisVisible == visible)
+        return;
+    m_chassisVisible = visible;
+    for (auto &channel : m_chassisChannels)
+        channel.received = false;
+    syncRates();
+}
+
+QVariantList AppController::chassisStatus() const
+{
+    QVariantList result;
+    for (const auto &channel : m_chassisChannels) {
+        // Invalid *received* feedback means offline/unavailable at the source.
+        // Missing or stale data (including a disconnected USB link) stays unknown.
+        const bool fresh = online() && channel.received && m_actualRates.contains(channel.index)
+                           && m_catalog->nowUs() - channel.latest.elapsedUs <= 1'000'000;
+        result.append(!fresh ? 0 : channel.latest.valid ? 1 : 2);
+    }
+    return result;
+}
+
+bool AppController::chassisDetailCandidate() const
+{
+    return QThread::idealThreadCount() >= 8;
+}
+
+void AppController::syncRates(bool userAction)
+{
+    if (!online())
+        return;
+    if (m_ratesBusy) {
+        m_rateSyncPending = true;
+        return;
+    }
+    auto target = m_baseRates;
+    int total = 0;
+    for (auto rate : target)
+        total += rate;
+    if (m_chassisVisible) {
+        for (const auto &channel : m_chassisChannels) {
+            if (channel.index >= 0 && !target.contains(channel.index)
+                && target.size() < sl::MaxSubscriptionItems && total + 5 <= sl::TotalRate) {
+                target.insert(channel.index, 5);
+                total += 5;
+            }
+        }
+    }
+    if (target == m_actualRates) {
+        // A page-only channel can be added to the user's plot at the same rate
+        // without issuing a redundant command to the device.
+        m_catalog->setActual(m_baseRates);
+        return;
+    }
+    m_manualRateChange = userAction;
     m_ratesBusy = true;
     emit busyChanged();
-    post([target = m_catalog->desiredRates()](sl::Client *c) { c->setRates(target); });
+    post([target](sl::Client *c) { c->setRates(target); });
 }
 
 void AppController::cancelAll()
@@ -478,7 +587,7 @@ QString AppController::configPath() const
 
 void AppController::setPage(int page)
 {
-    if (page >= 0 && page <= 4 && page != m_view.page) {
+    if (page >= 0 && page <= 5 && page != m_view.page) {
         m_view.page = page;
         remember();
     }

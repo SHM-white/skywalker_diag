@@ -12,6 +12,7 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
+#include <array>
 #include <functional>
 
 class AppController : public QObject {
@@ -90,6 +91,9 @@ public:
     Q_INVOKABLE void resetQos();
 
     Q_INVOKABLE void setPage(int page);
+    Q_INVOKABLE void setChassisVisible(bool visible);
+    Q_INVOKABLE QVariantList chassisStatus() const;
+    Q_INVOKABLE bool chassisDetailCandidate() const;
     Q_INVOKABLE void setSeconds(int seconds);
     Q_INVOKABLE void setStacked(bool stacked);
     Q_INVOKABLE void showCatalog(bool visible);
@@ -149,6 +153,20 @@ private:
     bool persistPresets(const QList<ViewPreset> &previous);
     void defaultFolder();
     void resetPlayback();
+    void syncRates(bool userAction = false);
+    void setChassisChannels(const sl::Channels &entries);
+
+    struct ChassisChannel {
+        int index = -1;
+        sl::Sample latest;
+        bool received = false;
+    };
+    std::array<ChassisChannel, 8> m_chassisChannels{};
+    sl::Rates m_baseRates;
+    sl::Rates m_actualRates;
+    bool m_chassisVisible = false;
+    bool m_rateSyncPending = false;
+    bool m_manualRateChange = false;
 
     QThread m_io;
     QThread m_disk;

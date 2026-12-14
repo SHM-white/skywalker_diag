@@ -2,4 +2,10 @@
     <qresource prefix="/configs">
         <file alias="example_view.json">configs/example_view.json</file>
     </qresource>
+    <qresource prefix="/chassis">
+        <file alias="lite.meshbin">assets/chassis/lite.meshbin</file>
+        <file alias="lite.json">assets/chassis/lite.json</file>
+        <file alias="cad.meshbin">assets/chassis/cad.meshbin</file>
+        <file alias="cad.json">assets/chassis/cad.json</file>
+    </qresource>
 </RCC>

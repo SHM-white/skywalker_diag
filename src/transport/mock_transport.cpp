@@ -51,6 +51,10 @@ MockTransport::MockTransport(QObject *parent)
     add("link.online", "", Type::Bool, 100);
     add("demo.noise", "", Type::Float, 1000);
     add("demo.square", "", Type::Bool, 1000);
+    for (int i = 0; i < 4; ++i)
+        add(qPrintable(QStringLiteral("swerve.steer%1_angle").arg(i)), "rad", Type::Float, 500);
+    for (int i = 0; i < 4; ++i)
+        add(qPrintable(QStringLiteral("swerve.drive%1_vel").arg(i)), "rad/s", Type::Float, 500);
 
     m_parameters = {
         {DiagModeIndex, Type::UInt, true, QStringLiteral("diag.mode"), 0, 0, 3},
@@ -413,7 +417,8 @@ double MockTransport::generate(quint16 index, double t)
     case 12: return std::round(8.0 * std::sin(wave * 0.4) + 2.0 * noise);
     case 13: return 1;
     case 14: return noise;
-    default: return std::sin(wave) >= 0 ? 1 : 0;
+    case 15: return std::sin(wave) >= 0 ? 1 : 0;
+    default: return (index < 20 ? 0.8 : 18.0) * std::sin(wave + (index % 4) * 0.4);
     }
 }
 
@@ -441,7 +446,9 @@ void MockTransport::tick()
             }
             ++stream.sent;
             const quint64 sampleUs = stream.firstUs + stream.sent * 1000000 / c.currentHz;
-            group.append(Sample{c.index, c.type, true, ++stream.sequence, sampleUs,
+            // In mock mode one drive occasionally reports invalid feedback.
+            const bool valid = c.index != 23 || (sampleUs / 2'000'000) % 3 != 1;
+            group.append(Sample{c.index, c.type, valid, ++stream.sequence, sampleUs,
                                 generate(c.index, double(sampleUs) / 1e6)});
         }
         if (group.isEmpty())

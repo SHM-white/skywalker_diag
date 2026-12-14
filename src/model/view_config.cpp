@@ -216,7 +216,7 @@ bool ViewConfig::load(const QString &path, ViewConfig &config, QString &error)
     next.stacked = layout.value("stacked").toBool();
     next.seconds = layout.value("seconds").toInt();
     if (next.width < 320 || next.width > 32768 || next.height < 320 || next.height > 32768
-        || next.page < 0 || next.page > 4 || next.catalogWidth < 360 || next.catalogWidth > 800
+        || next.page < 0 || next.page > 5 || next.catalogWidth < 360 || next.catalogWidth > 800
         || !validSeconds(next.seconds)) {
         error = QStringLiteral("窗口大小、页面或时间范围无效");
         return false;
