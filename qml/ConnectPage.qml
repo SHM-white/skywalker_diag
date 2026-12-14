@@ -1,10 +1,65 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore as Core
+import QtQml.Models
 import SkyWalker.Diag
 
 Flickable {
     id: page
+    property string pendingManualPort: ""
+    readonly property var recentManualPorts: {
+        try {
+            const stored = JSON.parse(portHistory.portsJson)
+            return Array.isArray(stored) ? stored.filter(function(value) {
+                return typeof value === "string" && value.length > 0 && value.length <= 512
+            }).slice(0, 8) : []
+        } catch (_) {
+            return []
+        }
+    }
+
+    Core.Settings {
+        id: portHistory
+        category: "VirtualSerial"
+        property string portsJson: "[]"
+    }
+
+    function chooseManualPort(value) {
+        const name = value.trim()
+        if (name.length === 0 || name.length > 512)
+            return
+        pendingManualPort = name
+        Backend.setPort(name)
+    }
+
+    function rememberManualPort(name) {
+        const key = Qt.platform.os === "windows" ? name.toUpperCase() : name
+        const previous = recentManualPorts.filter(function(value) {
+            return (Qt.platform.os === "windows" ? value.toUpperCase() : value) !== key
+        })
+        portHistory.portsJson = JSON.stringify([name].concat(previous).slice(0, 8))
+        portHistory.sync()
+    }
+
+    Connections {
+        target: Backend
+        function onConnectionChanged() {
+            if (Backend.online && !page.mock && page.pendingManualPort
+                    && page.pendingManualPort === Backend.view.port) {
+                page.rememberManualPort(page.pendingManualPort)
+                page.pendingManualPort = ""
+            }
+        }
+    }
+
+    UdpPanel {
+        id: udpPanel
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 20, 1100)
+        height: Math.min(parent.height - 20, 760)
+    }
     clip: true
     contentWidth: width
     contentHeight: Math.max(height, body.implicitHeight)
@@ -112,7 +167,7 @@ Flickable {
                     ColumnLayout {
                         visible: !page.mock
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 102
+                        Layout.preferredHeight: !Theme.mobile ? 143 : 102
                         spacing: 7
                         RowLayout {
                             Layout.fillWidth: true
@@ -124,7 +179,10 @@ Flickable {
                                 model: Backend.ports
                                 currentIndex: Backend.ports.indexOf(Backend.view.port)
                                 displayText: Backend.view.port || "未找到串口"
-                                onActivated: function(i) { Backend.setPort(textAt(i)) }
+                                onActivated: function(i) {
+                                    page.pendingManualPort = ""
+                                    Backend.setPort(textAt(i))
+                                }
                             }
                             ActionButton { text: "刷新"; enabled: !page.busy; onClicked: Backend.refreshPorts() }
                         }
@@ -140,12 +198,58 @@ Flickable {
                             }
                             Label { text: "无流控"; color: Theme.subtle; font.pixelSize: 12 }
                         }
+                        RowLayout {
+                            visible: !Theme.mobile
+                            Layout.fillWidth: true
+                            Label { text: "手填"; color: Theme.muted; Layout.preferredWidth: 46 }
+                            Field {
+                                id: manualPort
+                                Layout.fillWidth: true
+                                enabled: !page.busy
+                                maximumLength: 512
+                                placeholderText: Qt.platform.os === "windows" ? "COM12" : "/dev/pts/7 或绝对路径"
+                                text: Backend.ports.indexOf(Backend.view.port) < 0 ? Backend.view.port : ""
+                                Accessible.name: "自定义串口名称或路径"
+                                onEditingFinished: if (text.trim().length) page.chooseManualPort(text)
+                            }
+                            ActionButton {
+                                text: "历史"
+                                compact: true
+                                enabled: !page.busy && page.recentManualPorts.length > 0
+                                Accessible.name: "手填串口历史"
+                                onClicked: recentPortsMenu.open()
+                                Menu {
+                                    id: recentPortsMenu
+                                    x: parent.width - width
+                                    y: parent.height
+                                    width: Math.min(page.width - 20, 420)
+                                    Instantiator {
+                                        model: page.recentManualPorts
+                                        delegate: MenuItem {
+                                            required property string modelData
+                                            text: modelData
+                                            onTriggered: page.chooseManualPort(modelData)
+                                        }
+                                        onObjectAdded: function(index, item) { recentPortsMenu.insertItem(index, item) }
+                                        onObjectRemoved: function(index, item) { recentPortsMenu.removeItem(item) }
+                                    }
+                                    MenuSeparator {}
+                                    MenuItem {
+                                        text: "清空串口历史"
+                                        onTriggered: {
+                                            portHistory.portsJson = "[]"
+                                            portHistory.sync()
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Label {
                         id: detail
                         Layout.fillWidth: true
-                        text: Backend.phase === "idle" && !page.mock && Backend.ports.length === 0
+                        text: Backend.phase === "idle" && !page.mock && Backend.ports.length === 0 && !Backend.view.port
                               ? "未枚举到串口，请连接设备后刷新" : Backend.detail
                         textFormat: Text.PlainText
                         color: Backend.online ? Theme.accent : Backend.phase === "retry" ? Theme.amber : Theme.muted
@@ -165,8 +269,25 @@ Flickable {
                             danger: page.busy
                             text: Backend.online ? "断开连接" : page.busy ? "停止连接"
                                   : page.mock ? "连接模拟设备" : "连接串口"
-                            enabled: Backend.phase !== "closing" && (page.busy || page.mock || !!Backend.view.port)
-                            onClicked: page.busy ? Backend.disconnectDevice() : Backend.connectDevice()
+                            enabled: Backend.phase !== "closing" && (page.busy || page.mock || !!Backend.view.port || (manualPort.visible && !!manualPort.text.trim()))
+                            onClicked: {
+                                if (page.busy) {
+                                    Backend.disconnectDevice()
+                                } else {
+                                    if (!page.mock && manualPort.visible && manualPort.text.trim()
+                                            && (manualPort.activeFocus || manualPort.text.trim() === Backend.view.port))
+                                        page.chooseManualPort(manualPort.text)
+                                    if (page.mock)
+                                        page.pendingManualPort = ""
+                                    Backend.connectDevice()
+                                }
+                            }
+                        }
+                        ActionButton {
+                            visible: !page.busy
+                            Layout.fillWidth: true
+                            text: "UDP 曲线"
+                            onClicked: udpPanel.open()
                         }
                         ActionButton {
                             visible: Backend.online

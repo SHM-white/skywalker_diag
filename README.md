@@ -218,3 +218,8 @@ mkdir -p dist
 页面只按需为未被已有曲线订阅的状态补充每路 5 Hz，总计最多 40 个样本/秒；离开、最小化、或移动端切后台时撤销额外订阅，不改曲线选择和频率。无需改固件或协议，不发送运动控制指令。
 
 模型来自 [rm_sentry_sim 3afb6dc](https://github.com/SHM-white/rm_sentry_sim/tree/3afb6dcff4367dcbf5db9b46bd334742f9b91f1c/models)：简化 URDF 和 SolidWorks 导出的仿真归一化 URDF，仅转换底盘外观，跳过其他机构、碰撞、惯性及控制数据。可手动选低精度或 CAD；自动模式在移动端优先使用低精度，桌面按设备条件尝试 CAD，拖动期间持续低帧率则退回低精度。CAD 资产离线减面，运行时不解析 STL/URDF。重新生成：`python3 tools/bake_chassis_meshes.py /path/to/rm_sentry_sim`（需 NumPy）。构建需 Qt Quick 3D。
+
+## 本地虚拟串口与 UDP 曲线
+
+- 在桌面端「设备连接」的「手填」栏输入系统创建的虚拟串口。例如 Linux 为 `/dev/pts/7`（或指向该设备的绝对路径），Windows 为已有虚拟串口驱动提供的 `COM12`。程序不会安装驱动或创建串口。另一端需要实现双向 SirinLink V2；任意文本/原始数据不是该串口协议。
+- 「UDP 曲线」是独立只读的本机输入，无需连接串口或启动 PlotJuggler。默认监听 `127.0.0.1:9870`，和 PlotJuggler 的 UDP Server + JSON 输入同类：每个数据报是一个 JSON 对象（例如 `{"temperature":23.5,"sensor":{"voltage":5.01}}`）。仅接收数字与布尔值，嵌套字段用斜杠连接。首个有效包确定最多 64 路曲线；若需重新识别字段，停止后重新监听。曲线使用本机接收时间，关闭窗口停止监听；不解析其他 PlotJuggler 插件、ROS 或二进制格式。若端口被 PlotJuggler 占用，请先退出旧监听器，或同时改发送端和本页的端口。
