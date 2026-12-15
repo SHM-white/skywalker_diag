@@ -254,13 +254,19 @@ void AppController::wireLive()
             m_catalog->append(samples);
             m_catalog->advance(elapsed);
             if (m_chassisVisible) {
-                for (const auto &sample : samples)
+                for (const auto &sample : samples) {
+                    if (m_vehicleMotorStatus.index == sample.index && sample.type == sl::Type::UInt) {
+                        m_vehicleMotorStatus.latest = sample;
+                        m_vehicleMotorStatus.received = true;
+                        continue;
+                    }
                     for (auto &channel : m_chassisChannels)
                         if (channel.index == sample.index && sample.type == sl::Type::Float) {
                             channel.latest = sample;
                             channel.received = true;
                             break;
                         }
+                }
             }
         }
         QMetaObject::invokeMethod(m_session, [s = m_session, epoch] { s->acknowledge(epoch); },
@@ -360,6 +366,7 @@ void AppController::resetSession(quint64 epoch, const QString &phase,
     if (!connectedOrTrying())
         m_endpoint.clear();
     m_catalog->populate({}, {});
+    m_vehicleMotorStatus = {};
     m_chassisChannels = {};
     m_actualRates.clear();
     m_baseRates.clear();
@@ -505,6 +512,7 @@ void AppController::startUdp()
     m_udpPackets = 0;
     m_udpBadPayloads = 0;
     m_catalog->populate({}, {}, true);
+    m_vehicleMotorStatus = {};
     m_chassisChannels = {};
     m_actualRates.clear();
     m_baseRates.clear();
@@ -539,6 +547,7 @@ void AppController::stopUdp(const QString &detail)
     m_detail = detail;
     m_endpoint.clear();
     m_catalog->populate({}, {});
+    m_vehicleMotorStatus = {};
     m_chassisChannels = {};
     m_device.clear();
     m_stats.clear();
@@ -648,7 +657,15 @@ void AppController::applyRates()
 
 void AppController::setChassisChannels(const sl::Channels &entries)
 {
+    m_vehicleMotorStatus = {};
     m_chassisChannels = {};
+    for (const auto &entry : entries) {
+        if (entry.name == QStringLiteral("vehicle.motor_status") && entry.type == sl::Type::UInt
+            && entry.maxHz >= 5) {
+            m_vehicleMotorStatus.index = entry.index;
+            break;
+        }
+    }
     const auto findFloat = [&entries](const QString &name) -> int {
         for (const auto &entry : entries) {
             if (entry.name == name && entry.type == sl::Type::Float && entry.maxHz >= 5)
@@ -679,6 +696,7 @@ void AppController::setChassisVisible(bool visible)
     if (m_chassisVisible == visible)
         return;
     m_chassisVisible = visible;
+    m_vehicleMotorStatus.received = false;
     for (auto &channel : m_chassisChannels)
         channel.received = false;
     syncRates();
@@ -687,6 +705,18 @@ void AppController::setChassisVisible(bool visible)
 QVariantList AppController::chassisStatus() const
 {
     QVariantList result;
+    if (m_vehicleMotorStatus.index >= 0) {
+        const bool subscribed = m_udpActive || m_actualRates.contains(m_vehicleMotorStatus.index);
+        const bool fresh = online() && m_vehicleMotorStatus.received && subscribed
+                           && m_vehicleMotorStatus.latest.valid
+                           && m_catalog->nowUs() - m_vehicleMotorStatus.latest.elapsedUs <= 1'000'000;
+        const auto packed = fresh ? static_cast<quint32>(m_vehicleMotorStatus.latest.value) : 0u;
+        for (int i = 0; i < 14; ++i) {
+            const quint32 state = (packed >> (i * 2)) & 0x3u;
+            result.append(state <= 2u ? int(state) : 0);
+        }
+        return result;
+    }
     for (const auto &channel : m_chassisChannels) {
         // Invalid *received* feedback means offline/unavailable at the source.
         // Missing or stale data (including a disconnected USB link) stays unknown.
@@ -716,11 +746,19 @@ void AppController::syncRates(bool userAction)
     for (auto rate : target)
         total += rate;
     if (m_chassisVisible) {
-        for (const auto &channel : m_chassisChannels) {
-            if (channel.index >= 0 && !target.contains(channel.index)
+        if (m_vehicleMotorStatus.index >= 0) {
+            if (!target.contains(m_vehicleMotorStatus.index)
                 && target.size() < sl::MaxSubscriptionItems && total + 5 <= sl::TotalRate) {
-                target.insert(channel.index, 5);
+                target.insert(m_vehicleMotorStatus.index, 5);
                 total += 5;
+            }
+        } else {
+            for (const auto &channel : m_chassisChannels) {
+                if (channel.index >= 0 && !target.contains(channel.index)
+                    && target.size() < sl::MaxSubscriptionItems && total + 5 <= sl::TotalRate) {
+                    target.insert(channel.index, 5);
+                    total += 5;
+                }
             }
         }
     }

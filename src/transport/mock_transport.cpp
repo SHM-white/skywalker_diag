@@ -61,6 +61,7 @@ MockTransport::MockTransport(QObject *parent)
     add("shooter.fric_l_vel", "rad/s", Type::Float, 200);
     add("shooter.fric_r_vel", "rad/s", Type::Float, 200);
     add("shooter.dial_vel", "rad/s", Type::Float, 200);
+    add("vehicle.motor_status", "-", Type::UInt, 50);
 
     m_parameters = {
         {DiagModeIndex, Type::UInt, true, QStringLiteral("diag.mode"), 0, 0, 3},
@@ -430,6 +431,17 @@ double MockTransport::generate(quint16 index, double t)
     case 27: return 520.0 + 4.0 * std::sin(wave * 0.5) + 0.8 * noise;
     case 28: return -520.0 + 4.0 * std::cos(wave * 0.5) + 0.8 * noise;
     case 29: return 12.0 * std::max(0.0, std::sin(wave * 0.8)) + 0.1 * noise;
+    case 30: {
+        const quint64 tick = quint64(std::max(0.0, t) * 1e6);
+        const bool drive3Ok = (tick / 2'000'000) % 3 != 1;
+        const bool dialOk = (tick / 2'000'000) % 4 != 2;
+        quint32 packed = 0;
+        for (int i = 0; i < 14; ++i) {
+            const bool ok = (i != 7 || drive3Ok) && (i != 13 || dialOk);
+            packed |= (ok ? 1u : 2u) << (i * 2);
+        }
+        return double(packed);
+    }
     default: return (index < 20 ? 0.8 : 18.0) * std::sin(wave + (index % 4) * 0.4);
     }
 }

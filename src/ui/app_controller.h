@@ -171,6 +171,7 @@ private:
         sl::Sample latest;
         bool received = false;
     };
+    ChassisChannel m_vehicleMotorStatus{};
     std::array<ChassisChannel, 14> m_chassisChannels{};
     sl::Rates m_baseRates;
     sl::Rates m_actualRates;

@@ -120,7 +120,7 @@ def bake(path, high, output):
 
     # Gimbal & shooter motor physical anchors (indices 8..13):
     # 8: big yaw (turntable center), 9: small yaw (yaw shaft), 10: pitch (left motor cover),
-    # 11: fric left, 12: fric right, 13: dial (rear breech feeder).
+    # 11: fric left, 12: fric right, 13: dial (front-lower drum feeder above big yaw).
     big_y = float((BASIS @ pose(big_yaw)[1] * 100)[1])
     small_y = float((BASIS @ pose(small_yaw)[1] * 100)[1])
     pitch_y = float((BASIS @ pose(pitch_link)[1] * 100)[1])
@@ -130,7 +130,7 @@ def bake(path, high, output):
         [7.2, pitch_y, 0.0],
         [8.5, pitch_y + 2.5, 9.5],
         [-8.5, pitch_y + 2.5, 9.5],
-        [0.0, pitch_y + 1.5, -13.5],
+        [0.0, big_y + 4.8, 9.5],
     ]
     markers.extend([[round(v, 3) for v in pt] for pt in upper_markers])
     geometry = np.concatenate(mesh).astype("<f4")
