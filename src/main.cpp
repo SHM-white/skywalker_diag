@@ -1,4 +1,6 @@
+#include "ui/app_controller.h"
 #include <QColor>
+#include <QCommandLineParser>
 #include <QGuiApplication>
 #include <QPalette>
 #include <QQmlApplicationEngine>
@@ -46,6 +48,26 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("SkyWalker"));
     QCoreApplication::setApplicationName(QStringLiteral("SkyWalkerDiag"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("2.0.0"));
+    QCommandLineParser parser;
+    parser.addHelpOption();
+    parser.addVersionOption();
+    parser.addOption(QCommandLineOption("mcp", "Enable the localhost MCP server."));
+    parser.addOption(QCommandLineOption("mcp-port", "Enable MCP on this port (1024-65535).", "port"));
+    parser.addOption(QCommandLineOption("mcp-allow-write", "Allow MCP control and parameter writes."));
+    parser.process(app);
+    AppController::McpStartupOptions opts;
+    if (parser.isSet("mcp-port")) {
+        opts.port = parser.value("mcp-port").toInt();
+        if (opts.port < 1024 || opts.port > 65535) {
+            qCritical("--mcp-port must be an integer from 1024 to 65535");
+            return EXIT_FAILURE;
+        }
+        opts.hasPort = true;
+    }
+    opts.hasEnabled = opts.enabled = parser.isSet("mcp") || opts.hasPort;
+    opts.hasAllowWrite = opts.allowWrite = parser.isSet("mcp-allow-write");
+    AppController::setStartupMcpOptions(opts);
     QGuiApplication::setApplicationDisplayName(QStringLiteral("SkyWalker 诊断台"));
     QQuickStyle::setStyle(QStringLiteral("Fusion"));
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)

@@ -527,6 +527,120 @@ Flickable {
                 }
             }
         }
+        Panel {
+            Layout.fillWidth: true
+            Layout.minimumHeight: mcpContent.implicitHeight + 2 * page.pad
+            ColumnLayout {
+                id: mcpContent
+                anchors.fill: parent
+                anchors.margins: page.pad
+                spacing: 8
+                GridLayout {
+                    Layout.fillWidth: true
+                    readonly property bool narrow: page.width < 460
+                    id: mcpHeader
+                    columns: narrow ? 2 : 3
+                    columnSpacing: 12
+                    Label {
+                        text: "AI MCP 接口"
+                        color: Theme.text
+                        font.pixelSize: 16
+                        font.weight: Font.DemiBold
+                        Layout.row: 0
+                        Layout.column: 0
+                    }
+                    RowLayout {
+                        Layout.row: mcpHeader.narrow ? 1 : 0
+                        Layout.column: mcpHeader.narrow ? 0 : 1
+                        Layout.columnSpan: mcpHeader.narrow ? 2 : 1
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Label {
+                            Layout.fillWidth: true
+                            text: Backend.mcpStatus
+                            color: Backend.mcpRunning ? Theme.accent
+                                   : Backend.mcpStatus === "未启用" ? Theme.muted : Theme.red
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                        }
+                        Label {
+                            visible: Backend.mcpRunning
+                            text: "请求 " + Backend.mcpRequests
+                            color: Theme.muted
+                            font.pixelSize: 12
+                        }
+                    }
+                    ActionButton {
+                        Layout.row: 0
+                        Layout.column: mcpHeader.narrow ? 1 : 2
+                        Layout.alignment: Qt.AlignRight
+                        text: Backend.mcpRunning ? "停止 MCP" : "启用 MCP"
+                        primary: !Backend.mcpRunning
+                        danger: Backend.mcpRunning
+                        compact: true
+                        enabled: Backend.mcpRunning || mcpPortField.acceptableInput
+                        onClicked: {
+                            const start = !Backend.mcpRunning
+                            if (start && mcpPortField.acceptableInput)
+                                Backend.setMcpPort(Number(mcpPortField.text))
+                            Backend.setMcpEnabled(start)
+                        }
+                    }
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: page.width < 660 ? 1 : 2
+                    columnSpacing: 16
+                    rowSpacing: 8
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "端口"; color: Theme.muted; font.pixelSize: 12 }
+                        Field {
+                            id: mcpPortField
+                            Layout.preferredWidth: 80
+                            text: String(Backend.view.mcpPort)
+                            enabled: !Backend.mcpRunning
+                            invalid: !acceptableInput
+                            validator: IntValidator { bottom: 1024; top: 65535; locale: "C" }
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            maximumLength: 5
+                            onEditingFinished: if (acceptableInput) Backend.setMcpPort(Number(text))
+                        }
+                        ActionButton {
+                            text: "允许控制与写参"
+                            compact: true
+                            checked: Backend.view.mcpAllowWrite
+                            onClicked: Backend.setMcpAllowWrite(!Backend.view.mcpAllowWrite)
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label {
+                            Layout.fillWidth: true
+                            text: Backend.mcpUrl
+                            elide: Text.ElideMiddle
+                            font.family: Theme.mono
+                            font.pixelSize: 12
+                            color: Theme.text
+                        }
+                        ActionButton {
+                            compact: true
+                            text: "复制地址"
+                            onClicked: Backend.copyMcpUrl()
+                        }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: "仅监听本机 127.0.0.1（Streamable HTTP），供 AI 客户端读取遥测、电机状态与参数；默认只读。"
+                    color: Theme.subtle
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
             Label {

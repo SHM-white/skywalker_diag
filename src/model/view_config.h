@@ -32,6 +32,9 @@ struct ViewConfig {
     QString port;
     int baud = 921600;
     int udpPort = 9870;
+    bool mcpEnabled = false;
+    int mcpPort = 19870;
+    bool mcpAllowWrite = false;
     int width = 1440;
     int height = 900;
     bool maximized = false;

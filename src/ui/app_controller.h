@@ -18,6 +18,8 @@
 #include <array>
 #include <functional>
 
+class McpServer;
+
 class AppController : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Backend)
@@ -49,10 +51,38 @@ class AppController : public QObject {
     Q_PROPERTY(QVariantMap replay READ replay NOTIFY replayChanged)
     Q_PROPERTY(QStringList journal READ journal NOTIFY journalChanged)
     Q_PROPERTY(QString configPath READ configPath CONSTANT)
+    Q_PROPERTY(bool mcpRunning READ mcpRunning NOTIFY mcpChanged)
+    Q_PROPERTY(QString mcpUrl READ mcpUrl NOTIFY mcpChanged)
+    Q_PROPERTY(QString mcpStatus READ mcpStatus NOTIFY mcpChanged)
+    Q_PROPERTY(int mcpRequests READ mcpRequests NOTIFY mcpChanged)
 
 public:
     explicit AppController(QObject *parent = nullptr);
     ~AppController() override;
+
+    struct McpStartupOptions {
+        bool hasEnabled = false;
+        bool enabled = false;
+        bool hasPort = false;
+        int port = 19870;
+        bool hasAllowWrite = false;
+        bool allowWrite = false;
+    };
+    static void setStartupMcpOptions(const McpStartupOptions &options);
+    bool mcpRunning() const;
+    QString mcpUrl() const;
+    QString mcpStatus() const;
+    int mcpRequests() const;
+    bool mcpAllowWrite() const { return m_mcpAllowWrite; }
+    int mcpPort() const { return m_mcpPort; }
+    bool chassisVisible() const { return m_chassisVisible; }
+    bool hasPackedMotorStatus() const { return m_vehicleMotorStatus.index >= 0; }
+    bool hasSubscribedMotorChannel(int slot) const;
+
+    Q_INVOKABLE void setMcpEnabled(bool enabled);
+    Q_INVOKABLE void setMcpPort(int port);
+    Q_INVOKABLE void setMcpAllowWrite(bool allow);
+    Q_INVOKABLE void copyMcpUrl();
 
     CatalogModel *catalog() const { return m_catalog; }
     CatalogModel *replayCatalog() const { return m_replayCatalog; }
@@ -93,6 +123,7 @@ public:
     Q_INVOKABLE void applyRates();
     Q_INVOKABLE void cancelAll();
     Q_INVOKABLE void readParameters();
+    void readParameters(bool preserveEdits);
     Q_INVOKABLE void writeParameters();
     Q_INVOKABLE void echo(const QString &message);
     Q_INVOKABLE void resetQos();
@@ -131,6 +162,9 @@ public:
     Q_INVOKABLE void speed(double factor);
 
 signals:
+    void mcpChanged();
+    void ratesApplied(bool ok, const QString &message);
+    void parametersFinished(bool ok, const QString &message);
     void portsChanged();
     void connectionChanged();
     void busyChanged();
@@ -146,6 +180,11 @@ signals:
     void notification(const QString &message, bool error);
 
 private:
+    McpServer *m_mcp = nullptr;
+    bool m_mcpEnabled = false;
+    int m_mcpPort = 19870;
+    bool m_mcpAllowWrite = false;
+    void syncMcp();
     void shutdown();
     void wireLive();
     void wireFiles();
@@ -162,6 +201,7 @@ private:
     void resetPlayback();
     void syncRates(bool userAction = false);
     void setChassisChannels(const sl::Channels &entries);
+    void updateChassisSamples(const sl::Samples &samples);
     void startUdp();
     void stopUdp(const QString &detail);
     void drainUdp();
@@ -213,6 +253,7 @@ private:
     quint64 m_epoch = 0;
     bool m_ratesBusy = false;
     bool m_paramsBusy = false;
+    bool m_preserveParameterEdits = false;
     bool m_paramError = false;
     bool m_exiting = false;
     bool m_saveAllowed = true;

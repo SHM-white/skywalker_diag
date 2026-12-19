@@ -1,6 +1,9 @@
 #include "app_controller.h"
+#include "mcp/mcp_server.h"
 
+#include <QClipboard>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QHostAddress>
@@ -16,6 +19,7 @@
 #include <utility>
 
 namespace {
+AppController::McpStartupOptions startupMcp;
 const QString Example = QStringLiteral(":/configs/example_view.json");
 
 QString serialText(const sl::Identity &id)
@@ -64,6 +68,11 @@ void flattenUdpJson(const QJsonObject &object, const QString &prefix,
 }
 }
 
+void AppController::setStartupMcpOptions(const McpStartupOptions &options)
+{
+    startupMcp = options;
+}
+
 AppController::AppController(QObject *parent)
     : QObject(parent), m_recorder(new Recorder), m_session(new Session(m_recorder)),
       m_player(new ReplayTransport), m_catalog(new CatalogModel(this)),
@@ -77,6 +86,12 @@ AppController::AppController(QObject *parent)
     connect(&m_udpTimer, &QTimer::timeout, this, &AppController::drainUdp);
     const auto path = ViewConfig::lastPath();
     restore(QFileInfo::exists(path) ? path : Example, true);
+    m_mcpEnabled = startupMcp.hasEnabled ? startupMcp.enabled : m_view.mcpEnabled;
+    m_mcpPort = startupMcp.hasPort ? startupMcp.port : m_view.mcpPort;
+    m_mcpAllowWrite = startupMcp.hasAllowWrite ? startupMcp.allowWrite : m_view.mcpAllowWrite;
+    m_mcp = new McpServer(this, this);
+    connect(m_mcp, &McpServer::stateChanged, this, &AppController::mcpChanged);
+    syncMcp();
     const auto presetsPath = ViewConfig::presetsPath();
     QString error;
     if (QFileInfo::exists(presetsPath) && !ViewConfig::loadPresets(presetsPath, m_presets, error)) {
@@ -117,6 +132,7 @@ void AppController::shutdown()
     if (m_exiting)
         return;
     m_exiting = true;
+    m_mcp->stop();
     m_saveTimer->stop();
     m_udpTimer.stop();
     m_udpSocket.close();
@@ -227,6 +243,7 @@ void AppController::wireLive()
             m_rateSyncPending = false;
             syncRates();
         }
+        emit ratesApplied(ok, message);
     });
     connect(client, &sl::Client::schemaReady, this,
             [this](quint32 hash, const sl::Parameters &parameters) {
@@ -234,9 +251,12 @@ void AppController::wireLive()
         m_parameters->populate(parameters);
         emit deviceChanged();
     });
-    connect(client, &sl::Client::valuesReady, m_parameters, &ParameterModel::setValues);
+    connect(client, &sl::Client::valuesReady, this, [this](const sl::Values &values) {
+        m_parameters->setValues(values, m_preserveParameterEdits);
+    });
     connect(client, &sl::Client::idsReady, m_parameters, &ParameterModel::setStableIds);
     connect(client, &sl::Client::parametersDone, this, [this](bool ok, const QString &message) {
+        m_preserveParameterEdits = false;
         m_paramsBusy = false;
         m_paramResult = message;
         m_paramError = !ok;
@@ -245,6 +265,7 @@ void AppController::wireLive()
             announce(message, true);
         else
             log(message);
+        emit parametersFinished(ok, message);
     });
     connect(m_session, &Session::samplesReady, this,
             [this](quint64 epoch, const sl::Samples &samples, qint64 elapsed) {
@@ -253,21 +274,7 @@ void AppController::wireLive()
         if (epoch == m_epoch && online()) {
             m_catalog->append(samples);
             m_catalog->advance(elapsed);
-            if (m_chassisVisible) {
-                for (const auto &sample : samples) {
-                    if (m_vehicleMotorStatus.index == sample.index && sample.type == sl::Type::UInt) {
-                        m_vehicleMotorStatus.latest = sample;
-                        m_vehicleMotorStatus.received = true;
-                        continue;
-                    }
-                    for (auto &channel : m_chassisChannels)
-                        if (channel.index == sample.index && sample.type == sl::Type::Float) {
-                            channel.latest = sample;
-                            channel.received = true;
-                            break;
-                        }
-                }
-            }
+            updateChassisSamples(samples);
         }
         QMetaObject::invokeMethod(m_session, [s = m_session, epoch] { s->acknowledge(epoch); },
                                   Qt::QueuedConnection);
@@ -360,6 +367,9 @@ void AppController::resetSession(quint64 epoch, const QString &phase,
                                  const QString &detail, int reconnects)
 {
     m_epoch = epoch;
+    const bool ratesPending = m_ratesBusy;
+    const bool parametersPending = m_paramsBusy;
+    m_preserveParameterEdits = false;
     m_phase = phase;
     m_detail = detail;
     m_reconnects = reconnects;
@@ -382,6 +392,10 @@ void AppController::resetSession(quint64 epoch, const QString &phase,
     emit deviceChanged();
     emit statsChanged();
     emit busyChanged();
+    if (ratesPending)
+        emit ratesApplied(false, detail);
+    if (parametersPending)
+        emit parametersFinished(false, detail);
 }
 
 void AppController::log(const QString &message)
@@ -612,15 +626,7 @@ void AppController::drainUdp()
     }
     if (!batch.isEmpty()) {
         m_catalog->append(batch);
-        if (m_chassisVisible) {
-            for (const auto &sample : batch)
-                for (auto &channel : m_chassisChannels)
-                    if (channel.index == sample.index && sample.type == sl::Type::Float) {
-                        channel.latest = sample;
-                        channel.received = true;
-                        break;
-                    }
-        }
+        updateChassisSamples(batch);
     }
     m_catalog->advance(elapsed);
     if (hadPacket || m_udpBadPayloads) {
@@ -660,7 +666,7 @@ void AppController::setChassisChannels(const sl::Channels &entries)
     m_vehicleMotorStatus = {};
     m_chassisChannels = {};
     for (const auto &entry : entries) {
-        if (entry.name == QStringLiteral("vehicle.motor_status") && entry.type == sl::Type::UInt
+        if (entry.name == QStringLiteral("vehicle.motor_status") && (entry.type == sl::Type::UInt || m_udpActive)
             && entry.maxHz >= 5) {
             m_vehicleMotorStatus.index = entry.index;
             break;
@@ -691,14 +697,40 @@ void AppController::setChassisChannels(const sl::Channels &entries)
     bind(13, QStringLiteral("shooter.dial_vel"));
 }
 
+void AppController::updateChassisSamples(const sl::Samples &samples)
+{
+    for (const auto &sample : samples) {
+        if (sample.index == m_vehicleMotorStatus.index && (sample.type == sl::Type::UInt || m_udpActive)) {
+            m_vehicleMotorStatus.latest = sample;
+            if (m_udpActive && (sample.value < 0 || sample.value > 4294967295.0
+                                || std::trunc(sample.value) != sample.value))
+                m_vehicleMotorStatus.latest.valid = false;
+            m_vehicleMotorStatus.received = true;
+            continue;
+        }
+        for (auto &channel : m_chassisChannels) {
+            if (channel.index == sample.index && sample.type == sl::Type::Float) {
+                channel.latest = sample;
+                channel.received = true;
+                break;
+            }
+        }
+    }
+}
+
+bool AppController::hasSubscribedMotorChannel(int slot) const
+{
+    if (slot < 0 || slot >= int(m_chassisChannels.size()))
+        return false;
+    const int index = hasPackedMotorStatus() ? m_vehicleMotorStatus.index : m_chassisChannels[slot].index;
+    return index >= 0 && (m_udpActive || m_actualRates.contains(index));
+}
+
 void AppController::setChassisVisible(bool visible)
 {
     if (m_chassisVisible == visible)
         return;
     m_chassisVisible = visible;
-    m_vehicleMotorStatus.received = false;
-    for (auto &channel : m_chassisChannels)
-        channel.received = false;
     syncRates();
 }
 
@@ -784,8 +816,14 @@ void AppController::cancelAll()
 
 void AppController::readParameters()
 {
+    readParameters(false);
+}
+
+void AppController::readParameters(bool preserveEdits)
+{
     if (!online() || m_udpActive || m_paramsBusy)
         return;
+    m_preserveParameterEdits = preserveEdits;
     m_paramsBusy = true;
     m_paramError = false;
     m_paramResult = QStringLiteral("正在读取参数");
@@ -818,10 +856,62 @@ QVariantMap AppController::view() const
 {
     return {{"mock", m_view.mock}, {"source", m_view.source}, {"port", m_view.port},
             {"baud", m_view.baud}, {"udpPort", m_view.udpPort},
+            {"mcpEnabled", m_mcpEnabled}, {"mcpPort", m_mcpPort},
+            {"mcpAllowWrite", m_mcpAllowWrite},
             {"width", m_view.width}, {"height", m_view.height}, {"maximized", m_view.maximized},
             {"page", m_view.page}, {"catalogWidth", m_view.catalogWidth},
             {"catalogVisible", m_view.catalogVisible}, {"stacked", m_view.stacked},
             {"seconds", m_view.seconds}, {"recordDirectory", m_view.recordDirectory}};
+}
+
+bool AppController::mcpRunning() const { return m_mcp->isRunning(); }
+QString AppController::mcpUrl() const { return m_mcp->url(); }
+QString AppController::mcpStatus() const { return m_mcp->statusText(); }
+int AppController::mcpRequests() const { return m_mcp->requestCount(); }
+
+void AppController::syncMcp()
+{
+    if (m_mcpEnabled) {
+        if (!m_mcp->start(quint16(m_mcpPort))) {
+            m_mcpEnabled = false;
+            announce(QStringLiteral("MCP 启动失败 · ") + m_mcp->statusText(), true);
+        }
+    } else {
+        m_mcp->stop();
+    }
+    emit mcpChanged();
+}
+
+void AppController::setMcpEnabled(bool enabled)
+{
+    m_mcpEnabled = enabled;
+    syncMcp();
+    m_view.mcpEnabled = m_mcpEnabled;
+    remember();
+}
+
+void AppController::setMcpPort(int port)
+{
+    if (port < 1024 || port > 65535 || port == m_mcpPort)
+        return;
+    m_mcpPort = port;
+    m_view.mcpPort = port;
+    syncMcp();
+    remember();
+}
+
+void AppController::setMcpAllowWrite(bool allow)
+{
+    m_mcpAllowWrite = allow;
+    m_view.mcpAllowWrite = allow;
+    remember();
+    emit mcpChanged();
+}
+
+void AppController::copyMcpUrl()
+{
+    QGuiApplication::clipboard()->setText(mcpUrl());
+    announce(QStringLiteral("已复制 MCP 地址 · ") + mcpUrl());
 }
 
 QString AppController::configPath() const
@@ -940,6 +1030,10 @@ void AppController::restore(const QString &path, bool startup)
     }
     defaultFolder();
     if (!startup) {
+        m_mcpEnabled = m_view.mcpEnabled;
+        m_mcpPort = m_view.mcpPort;
+        m_mcpAllowWrite = m_view.mcpAllowWrite;
+        syncMcp();
         m_catalog->applyStyles(m_view.traces);
         m_replayCatalog->applyStyles(m_view.traces);
         remember();

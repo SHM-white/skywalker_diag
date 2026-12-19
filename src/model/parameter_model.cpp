@@ -42,6 +42,24 @@ QVariant ParameterModel::data(const QModelIndex &idx, int role) const
     }
 }
 
+ParameterModel::Entry ParameterModel::entry(int row) const
+{
+    if (row < 0 || row >= count())
+        return {};
+    const auto &r = m_rows.at(row);
+    const auto &p = r.parameter;
+    return {p, m_ids.value(p.index), m_ids.contains(p.index), r.loaded, r.current,
+            r.input, r.problem, r.dirty};
+}
+
+int ParameterModel::findByName(const QString &name) const
+{
+    for (int i = 0; i < count(); ++i)
+        if (m_rows.at(i).parameter.name == name)
+            return i;
+    return -1;
+}
+
 void ParameterModel::populate(const sl::Parameters &parameters)
 {
     beginResetModel();
@@ -65,7 +83,7 @@ void ParameterModel::setStableIds(const sl::StableIds &ids)
         emit dataChanged(index(0), index(count() - 1), {StableRole});
 }
 
-void ParameterModel::setValues(const sl::Values &values)
+void ParameterModel::setValues(const sl::Values &values, bool preserveEdits)
 {
     for (const auto &value : values) {
         const int rowIndex = m_lookup.value(value.index, -1);
@@ -77,7 +95,21 @@ void ParameterModel::setValues(const sl::Values &values)
         row.loaded = true;
         row.current = value.value;
     }
-    revert();
+    if (!preserveEdits || !dirtyCount()) {
+        revert();
+        return;
+    }
+    // A remote refresh must not discard edits made before or during the read.
+    for (auto &row : m_rows) {
+        if (row.dirty) {
+            row.dirty = !row.problem.isEmpty() || row.proposed != row.current;
+        } else if (row.loaded) {
+            row.input = sl::numberText(row.parameter.type, row.current);
+            row.proposed = row.current;
+        }
+    }
+    emit dataChanged(index(0), index(count() - 1));
+    calculate();
 }
 
 void ParameterModel::calculate()

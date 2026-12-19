@@ -16,6 +16,7 @@ endif()
 
 qt_add_executable(skywalker_diag
     src/main.cpp
+    src/mcp/mcp_server.h src/mcp/mcp_server.cpp
     resources.qrc
     src/protocol/cobs.h src/protocol/cobs.cpp
     src/protocol/crc32.h src/protocol/crc32.cpp

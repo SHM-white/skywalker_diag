@@ -120,7 +120,9 @@ QJsonObject viewToJson(const ViewConfig &view)
         {"catalogWidth", view.catalogWidth}, {"catalogVisible", view.catalogVisible},
         {"stacked", view.stacked}, {"seconds", view.seconds}
     };
-    return {{"version", 1}, {"connection", connection}, {"layout", layout},
+    const QJsonObject mcp{{"enabled", view.mcpEnabled}, {"port", view.mcpPort},
+                          {"allowWrite", view.mcpAllowWrite}};
+    return {{"version", 1}, {"connection", connection}, {"layout", layout}, {"mcp", mcp},
             {"recordDirectory", view.recordDirectory}, {"traces", tracesToJson(view.traces)}};
 }
 
@@ -198,6 +200,20 @@ bool ViewConfig::load(const QString &path, ViewConfig &config, QString &error)
         return false;
     }
     ViewConfig next;
+    if (root.contains("mcp")) {
+        const auto mcp = root.value("mcp").toObject();
+        if (mcp.contains("port"))
+            next.mcpPort = mcp.value("port").toInt(-1);
+        if (!root.value("mcp").isObject()
+            || (mcp.contains("enabled") && !mcp.value("enabled").isBool())
+            || (mcp.contains("allowWrite") && !mcp.value("allowWrite").isBool())
+            || next.mcpPort < 1024 || next.mcpPort > 65535) {
+            error = QStringLiteral("MCP 设置无效");
+            return false;
+        }
+        next.mcpEnabled = mcp.value("enabled").toBool();
+        next.mcpAllowWrite = mcp.value("allowWrite").toBool();
+    }
     const auto device = root.value("connection").toObject();
     next.mock = device.value("mock").toBool(true);
     next.source = device.contains("source")

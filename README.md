@@ -223,3 +223,29 @@ mkdir -p dist
 
 - 在桌面端「整车总览」→「桌面串口」的「手填」栏输入系统创建的虚拟串口。例如 Linux 为 `/dev/pts/7`（或指向该设备的绝对路径），Windows 为已有虚拟串口驱动提供的 `COM12`。程序不会安装驱动或创建串口。另一端需要实现双向 SirinLink V2；任意文本/原始数据不是该串口协议。
 - 在「整车总览」→「数据源连接」中可直接选择 **UDP JSON** 作为第三种只读数据源，无需连接串口或启动 PlotJuggler。默认监听 `127.0.0.1:9870`，和 PlotJuggler 的 UDP Server + JSON 输入同类：每个数据报是一个 JSON 对象（例如 `{"temperature":23.5,"sensor":{"voltage":5.01}}`）。仅接收数字与布尔值，嵌套字段用斜杠连接，自动接入主界面的「实时变量」曲线、视图配色/量程与预设（最多 64 路；如果字段名与电机通道名一致，也可直接驱动首页 3D 状态）。只读模式下不提供设备参数读写与录制。若端口被 PlotJuggler 占用，请先退出旧监听器，或同时改发送端和本页的端口。
+
+## 本机 AI MCP 接口
+
+在「整车总览」→「AI MCP 接口」点击 **启用 MCP**，保持诊断台运行。客户端通过 Streamable HTTP 访问 `http://127.0.0.1:19870/mcp`，与界面共享当前连接、遥测缓存、参数表和回放进度，无需再次打开串口。服务仅监听本机，初始设置为关闭、只读。
+
+也可用 `--mcp` 启用服务，或用 `--mcp-port <port>` 指定端口并启用（1024–65535）。需要控制或写参时，打开「允许控制与写参」或添加 `--mcp-allow-write`。命令行启动选项仅作用于本次会话，不会覆盖已保存的本地视图设置。本机其他程序也能访问该接口，用完请关闭写权限或停止服务。
+
+客户端配置示例（若改过端口，请使用面板中「复制地址」得到的 URL）。
+
+```json
+{
+  "mcpServers": {
+    "skywalker-diag": {
+      "url": "http://127.0.0.1:19870/mcp"
+    }
+  }
+}
+```
+
+| 类别 | 名称 |
+| --- | --- |
+| 只读工具 | `get_status`、`get_motor_status`、`list_channels`、`get_channel_samples`、`list_parameters`、`read_parameters`、`list_recordings`、`get_journal`、`list_presets` |
+| 控制与写参工具 | `connection_control`、`set_subscriptions`、`write_parameters`、`recording_control`、`replay_control`、`diagnostics_control` |
+| JSON 资源 | `skywalker://status`、`skywalker://motors`、`skywalker://channels`、`skywalker://parameters`、`skywalker://journal` |
+
+`list_parameters` 查看缓存，`read_parameters` 从在线设备刷新。写参前请先处理界面中未提交的修改。将 `diag.mode` 改为 3 以外的值会断开 SirinLink，须显式传入 `allowModeChange: true`。UDP JSON 源始终只读。

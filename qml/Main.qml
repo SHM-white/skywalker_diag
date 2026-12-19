@@ -436,6 +436,15 @@ ApplicationWindow {
                 color: Backend.reconnects > 0 ? Theme.amber : Theme.muted
                 font.pixelSize: 12
             }
+            Label {
+                visible: Backend.mcpRunning
+                text: Backend.view.mcpAllowWrite ? "MCP · 可写" : "MCP · 只读"
+                color: Backend.view.mcpAllowWrite ? Theme.amber : Theme.accent
+                font.pixelSize: 12
+                HoverHandler { id: mcpHover }
+                ToolTip.visible: mcpHover.hovered
+                ToolTip.text: Backend.mcpUrl
+            }
         }
     }
 

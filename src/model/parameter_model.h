@@ -29,9 +29,22 @@ public:
     QString validation() const { return m_validation; }
     bool modeWarning() const { return m_modeWarning; }
 
+    struct Entry {
+        sl::Parameter parameter;
+        quint32 stableId = 0;
+        bool hasStableId = false;
+        bool loaded = false;
+        double current = 0;
+        QString input;
+        QString problem;
+        bool dirty = false;
+    };
+    Entry entry(int row) const;
+    int findByName(const QString &name) const;
+
     void populate(const sl::Parameters &parameters);
     void setStableIds(const sl::StableIds &ids);
-    void setValues(const sl::Values &values);
+    void setValues(const sl::Values &values, bool preserveEdits = false);
     sl::Values changes() const;
 
     Q_INVOKABLE void edit(int row, const QString &text);
