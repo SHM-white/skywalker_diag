@@ -133,6 +133,8 @@ public:
     Q_INVOKABLE QVariantList chassisStatus() const;
     Q_INVOKABLE bool chassisDetailCandidate() const;
     Q_INVOKABLE void setSeconds(int seconds);
+    Q_INVOKABLE void setUseDeviceTime(bool enabled);
+    Q_INVOKABLE void setGapFactor(double factor);
     Q_INVOKABLE void setStacked(bool stacked);
     Q_INVOKABLE void showCatalog(bool visible);
     Q_INVOKABLE void setCatalogWidth(int width);

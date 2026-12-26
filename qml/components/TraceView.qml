@@ -23,54 +23,87 @@ Panel {
         anchors.margins: 1
         spacing: 0
 
-        RowLayout {
+        GridLayout {
+            id: toolbar
+            readonly property bool wrap: view.width < (plot.customZoom ? 620 : 535) - (view.replay ? 75 : 0)
+            columns: wrap ? 2 : 3
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.leftMargin: view.compact ? 9 : 15
             Layout.rightMargin: view.compact ? 9 : 15
-            visible: !view.replay || view.height >= 156
-            Layout.preferredHeight: 53
-            spacing: view.compact ? 5 : 9
-            Label {
-                visible: view.width >= 340 || view.replay
-                text: view.replay ? "回放曲线" : "实时曲线"
-                color: Theme.text
-                font.pixelSize: view.compact ? 14 : 16
-                font.weight: Font.DemiBold
+            visible: !view.replay || view.height >= (wrap ? 192 : 156)
+            Layout.preferredHeight: wrap ? (Theme.mobile ? 102 : 80) : 53
+            columnSpacing: view.compact ? 5 : 9
+            rowSpacing: 4
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Label {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: view.replay ? "回放曲线" : "实时曲线"
+                    elide: Text.ElideRight
+                    color: Theme.text
+                    font.pixelSize: view.compact ? 14 : 16
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    visible: view.width >= (plot.customZoom ? 710 : 630)
+                    text: view.catalog.visibleCount + " / " + view.catalog.activeCount + " 路"
+                    font.pixelSize: 12
+                    color: Theme.muted
+                }
             }
-            Label {
-                visible: !view.compact
-                text: view.catalog.visibleCount + " / " + view.catalog.activeCount + " 路"
-                font.pixelSize: 12
-                color: Theme.muted
+            RowLayout {
+                spacing: toolbar.columnSpacing
+                ActionButton {
+                    compact: true
+                    text: Backend.view.useDeviceTime ? "设备时间" : "主机时间"
+                    checked: Backend.view.useDeviceTime
+                    hint: "切换主机接收时间与设备采样时间"
+                    onClicked: Backend.setUseDeviceTime(!Backend.view.useDeviceTime)
+                }
+                ActionButton {
+                    readonly property var factors: [0, 2, 3, 5, 10]
+                    compact: true
+                    text: "断线 " + (Backend.view.gapFactor === 0 ? "关闭" : Backend.view.gapFactor + "×")
+                    hint: "采样间隔超过预期周期的指定倍数时断开曲线，点击切换倍数"
+                    onClicked: Backend.setGapFactor(factors[(factors.indexOf(Backend.view.gapFactor) + 1) % factors.length])
+                }
             }
-            Item { Layout.fillWidth: true }
-            ActionButton {
-                visible: plot.customZoom && !Backend.view.stacked
-                compact: true
-                text: "重置缩放"
-                hint: "恢复自动缩放（也可双击绘图区）"
-                onClicked: plot.resetZoom()
-            }
-            Choice {
-                Layout.preferredWidth: 85
-                Layout.preferredHeight: Theme.mobile ? 44 : 31
-                model: ["2 秒", "5 秒", "10 秒", "20 秒", "30 秒", "60 秒"]
-                currentIndex: Theme.windows.indexOf(Backend.view.seconds)
-                Accessible.name: "显示时间范围"
-                onActivated: function(i) { Backend.setSeconds(Theme.windows[i]) }
-            }
-            ActionButton {
-                compact: true
-                text: Backend.view.stacked ? "分轨" : "叠加"
-                checked: Backend.view.stacked
-                hint: Backend.view.stacked ? "切换到叠加视图" : "切换到分轨视图"
-                onClicked: Backend.setStacked(!Backend.view.stacked)
-            }
-            ActionButton {
-                visible: !view.replay
-                compact: true
-                text: view.singlePane ? "变量目录" : Backend.view.catalogVisible ? "收起目录" : "展开目录"
-                onClicked: view.singlePane ? view.showChannels() : Backend.showCatalog(!Backend.view.catalogVisible)
+            RowLayout {
+                Layout.columnSpan: toolbar.wrap ? 2 : 1
+                Layout.fillWidth: toolbar.wrap
+                spacing: toolbar.columnSpacing
+                ActionButton {
+                    visible: plot.customZoom && !Backend.view.stacked
+                    compact: true
+                    text: view.width < 350 ? "重置" : "重置缩放"
+                    hint: "恢复自动缩放（也可双击绘图区）"
+                    onClicked: plot.resetZoom()
+                }
+                Item { visible: toolbar.wrap; Layout.fillWidth: true }
+                Choice {
+                    Layout.preferredWidth: 85
+                    Layout.preferredHeight: Theme.mobile ? 44 : 31
+                    model: ["2 秒", "5 秒", "10 秒", "20 秒", "30 秒", "60 秒"]
+                    currentIndex: Theme.windows.indexOf(Backend.view.seconds)
+                    Accessible.name: "显示时间范围"
+                    onActivated: function(i) { Backend.setSeconds(Theme.windows[i]) }
+                }
+                ActionButton {
+                    compact: true
+                    text: Backend.view.stacked ? "分轨" : "叠加"
+                    checked: Backend.view.stacked
+                    hint: Backend.view.stacked ? "切换到叠加视图" : "切换到分轨视图"
+                    onClicked: Backend.setStacked(!Backend.view.stacked)
+                }
+                ActionButton {
+                    visible: !view.replay
+                    compact: true
+                    text: view.singlePane ? "变量目录" : Backend.view.catalogVisible ? "收起目录" : "展开目录"
+                    onClicked: view.singlePane ? view.showChannels() : Backend.showCatalog(!Backend.view.catalogVisible)
+                }
             }
         }
 
@@ -97,6 +130,7 @@ Panel {
                     catalog: view.catalog
                     stacked: Backend.view.stacked
                     replay: view.replay
+                    useDeviceTime: Backend.view.useDeviceTime
                     seconds: Backend.view.seconds
                     focusRow: view.focusRow
                     verticalOffset: tracks.contentY
@@ -226,7 +260,7 @@ Panel {
         }
         GridView {
             id: readouts
-            visible: view.catalog.activeCount > 0 && view.height >= 225
+            visible: view.catalog.activeCount > 0 && view.height >= (toolbar.wrap ? 260 : 225)
             readonly property int cols: Math.max(2, Math.floor((view.width - 20) / 177))
             Layout.leftMargin: 8
             Layout.rightMargin: 8
@@ -250,6 +284,12 @@ Panel {
                 required property bool validNow
                 required property string sampleSequence
                 required property string sampleTime
+                required property real effectiveHz
+                required property real jitterMs
+                required property real p95Ms
+                required property real p99Ms
+                required property real maxGapMs
+                required property real timeGapCount
                 required property color traceColor
                 required property bool traceVisible
                 required property bool autoRange
@@ -271,6 +311,9 @@ Panel {
                     ToolTip.text: card.channelName + "   " + card.unitText + "\n序号  " + card.sampleSequence
                                   + "    设备时间  " + card.sampleTime + " µs\n量程  "
                                   + (card.autoRange ? "自动" : card.rangeLow + " 至 " + card.rangeHigh)
+                                  + "\n有效频率 " + card.effectiveHz.toFixed(1) + " Hz · 抖动 " + card.jitterMs.toFixed(2) + " ms"
+                                  + "\nP95 " + card.p95Ms.toFixed(2) + " ms · P99 " + card.p99Ms.toFixed(2) + " ms"
+                                  + "\n最大间隔 " + card.maxGapMs.toFixed(2) + " ms · 时间缺口 " + card.timeGapCount
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 6
@@ -307,7 +350,7 @@ Panel {
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            spacing: 4
+                            spacing: 1
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 4
@@ -389,6 +432,15 @@ Panel {
                                     onTapped: view.focusRow = view.focusRow === card.sourceRow ? -1 : card.sourceRow
                                     onDoubleTapped: editor.configure(view.catalog, card.sourceRow)
                                 }
+                            }
+                            Text {
+                                visible: !Theme.mobile && card.hasSample && card.width >= 160
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: "P99 " + card.p99Ms.toFixed(2) + " ms"
+                                font.pixelSize: 10
+                                color: Theme.subtle
+                                elide: Text.ElideRight
                             }
                         }
                     }

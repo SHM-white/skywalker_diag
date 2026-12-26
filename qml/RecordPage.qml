@@ -204,13 +204,14 @@ Flickable {
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: page.pad
-                    spacing: 13
+                    spacing: 8
                     Label { text: "输出文件"; color: Theme.text; font.weight: Font.DemiBold; font.pixelSize: 16 }
                     Repeater {
                         model: [
                             { file: "telemetry.csv", note: "主机时间、设备采样时间、序号、有效位和每个变量的值", tint: Theme.accent },
                             { file: "rx.bin", note: "按接收顺序保存的原始字节，包含响应和事件", tint: Theme.blue },
-                            { file: "metadata.json", note: "会话来源、变量目录、订阅变化、计数和结束原因", tint: Theme.amber }
+                            { file: "metadata.json", note: "会话来源、变量目录、订阅变化、计数和结束原因", tint: Theme.amber },
+                            { file: "quality_report.json", note: "自动生成的链路与每通道采样质量报告", tint: Theme.text }
                         ]
                         delegate: RowLayout {
                             id: output
@@ -282,6 +283,26 @@ Flickable {
                     text: "回放本次录制"
                     enabled: page.idle && page.status.canReplay
                     onClicked: Backend.openLastRecording()
+                }
+                Label {
+                    readonly property var quality: page.status.quality
+                    visible: !!quality
+                    Layout.columnSpan: summary.columns
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    font.pixelSize: 12
+                    color: Theme.muted
+                    wrapMode: Text.Wrap
+                    text: {
+                        const q = quality
+                        if (!q)
+                            return ""
+                        if (!q.rxBinPresent)
+                            return q.csvOnlyLimitation || "缺少原始 rx.bin，无法统计外层事件序号缺口"
+                        return "事件 " + q.dataV2Events + " · 缺口 " + q.missingEventSeqs
+                                + " (" + (q.gapRatio * 100).toFixed(2) + "%) · COBS/CRC " + q.cobsErrors
+                                + "/" + q.crcErrors + " · 最差 P99 " + q.worstP99Ms.toFixed(2) + " ms"
+                    }
                 }
             }
         }

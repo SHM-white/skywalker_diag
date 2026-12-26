@@ -43,6 +43,8 @@ struct ViewConfig {
     bool catalogVisible = true;
     bool stacked = false;
     int seconds = 10;
+    bool useDeviceTime = false;
+    double gapFactor = 3.0;
     QString recordDirectory;
     TraceStyles traces;
 
@@ -51,6 +53,7 @@ struct ViewConfig {
     static QColor palette(int index);
     static bool validRange(double low, double high);
     static bool validSeconds(int seconds);
+    static bool validGapFactor(double factor);
     static bool load(const QString &path, ViewConfig &config, QString &error);
     bool save(const QString &path, QString &error) const;
     static bool loadPresets(const QString &path, QList<ViewPreset> &presets, QString &error);

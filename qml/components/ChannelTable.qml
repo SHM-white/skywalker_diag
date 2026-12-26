@@ -231,6 +231,9 @@ Panel {
                 required property bool chosen
                 required property int rateHz
                 required property int activeHz
+                required property real effectiveHz
+                required property real p99Ms
+                required property real maxGapMs
                 required property color traceColor
                 readonly property bool pending: (chosen ? rateHz : 0) !== activeHz
                 width: rows.width
@@ -290,6 +293,9 @@ Panel {
                             ToolTip.visible: nameHover.hovered
                             ToolTip.delay: 500
                             ToolTip.text: "#" + row.sourceIndex + "   " + row.channelName + "  " + row.unitText
+                                          + (row.activeHz > 0 ? "\n有效频率 " + row.effectiveHz.toFixed(1)
+                                             + " Hz · P99 " + row.p99Ms.toFixed(2) + " ms · 最大间隔 "
+                                             + row.maxGapMs.toFixed(2) + " ms" : "")
                         }
                         Text {
                             visible: table.compact

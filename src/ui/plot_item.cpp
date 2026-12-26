@@ -187,26 +187,29 @@ struct Column {
 };
 
 Range decimate(const Trace &t, const QRectF &area, qint64 left, qint64 right,
-               double sx, std::vector<int> &indices)
+               double sx, bool useDeviceTime, std::vector<int> &indices)
 {
     const auto &samples = t.history;
-    const int first = samples.lowerBound(left);
-    const int end = samples.lowerBound(right + 1);
+    const int first = samples.lowerBound(left, useDeviceTime);
+    const int end = samples.lowerBound(right + 1, useDeviceTime);
     double low = std::numeric_limits<double>::infinity();
     double high = -low;
     indices.clear();
     Column col;
     for (int i = first; i < end; ++i) {
         const auto &sample = samples.at(i);
-        const int x = int(std::floor(area.left() + double(sample.timeUs - left) * sx));
-        if (sample.gap || x != col.x)
+        const qint64 tUs = useDeviceTime ? sample.deviceTimeUs : sample.timeUs;
+        const int x = int(std::floor(area.left() + double(tUs - left) * sx));
+        const bool valid = std::isfinite(sample.value);
+        const bool gap = sample.gap || !valid;
+        if (gap || x != col.x)
             col.flush(indices);
-        if (sample.gap && !indices.empty() && indices.back() != -1)
+        if (gap && !indices.empty() && indices.back() != -1)
             indices.push_back(-1);
 
-        const double value = sample.value;
-        if (!std::isfinite(value))
+        if (!valid)
             continue;
+        const double value = sample.value;
         if (t.style.automatic) {
             low = std::min(low, value);
             high = std::max(high, value);
@@ -290,7 +293,7 @@ void marker(Vertices &out, const QPointF &point, Color color)
 }
 
 void appendTrace(Vertices &out, const Trace &t, const QRectF &area, Range range,
-                 qint64 left, double sx, const std::vector<int> &indices, bool focused)
+                 qint64 left, double sx, bool useDeviceTime, const std::vector<int> &indices, bool focused)
 {
     const auto &c = t.style.color;
     const uchar a = focused ? 255 : 190;
@@ -310,7 +313,8 @@ void appendTrace(Vertices &out, const Trace &t, const QRectF &area, Range range,
             continue;
         }
         const auto &sample = t.history.at(i);
-        const QPointF point(area.left() + double(sample.timeUs - left) * sx,
+        const qint64 tUs = useDeviceTime ? sample.deviceTimeUs : sample.timeUs;
+        const QPointF point(area.left() + double(tUs - left) * sx,
                             area.bottom() - (sample.value - range.low) * sy);
         if (!penUp) {
             if (t.channel.type == sl::Type::Bool) {
@@ -342,12 +346,18 @@ QString timeLabel(qint64 us)
         .arg(ms % 1000, 3, 10, QLatin1Char('0'));
 }
 
-void drawCursor(QPainter &p, const Trace &trace, qint64 at, const QPointF &pointer, const QRectF &bounds)
+void drawCursor(QPainter &p, const Trace &trace, qint64 at, bool useDeviceTime,
+                const QPointF &pointer, const QRectF &bounds)
 {
     const auto &history = trace.history;
-    int i = history.lowerBound(at);
-    if (i == history.count() || history.at(i).timeUs > at)
+    int i = history.lowerBound(at, useDeviceTime);
+    if (i == history.count()) {
         --i;
+    } else {
+        const auto &sample = history.at(i);
+        if ((useDeviceTime ? sample.deviceTimeUs : sample.timeUs) > at)
+            --i;
+    }
     QString value = QStringLiteral("—");
     if (i >= 0) {
         const auto &point = history.at(i);
@@ -498,6 +508,14 @@ void PlotItem::setReplay(bool value)
     }
 }
 
+void PlotItem::setUseDeviceTime(bool enabled)
+{
+    if (m_useDeviceTime != enabled) {
+        m_useDeviceTime = enabled;
+        emit scaleChanged();
+    }
+}
+
 void PlotItem::zoomY(qreal factor, qreal normY)
 {
     if (m_stacked || !std::isfinite(factor) || factor <= 0.0)
@@ -603,7 +621,7 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     }
 
     const qint64 span = qint64(m_seconds) * 1'000'000;
-    const qint64 right = model->nowUs();
+    const qint64 right = model->currentTimeUs(m_useDeviceTime);
     const qint64 left = right - span;
     const double sx = graph.width() / double(span);
     const int ticks = graph.width() > 720 && m_seconds >= 5 ? 10
@@ -645,7 +663,7 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         if (m_manualY) {
             sharedRange = Range{m_manualLow, m_manualHigh};
         } else if (primary >= 0) {
-            sharedRange = decimate(model->trace(primary), graph, left, right, sx, m_indices);
+            sharedRange = decimate(model->trace(primary), graph, left, right, sx, m_useDeviceTime, m_indices);
         } else {
             double allLow = std::numeric_limits<double>::infinity();
             double allHigh = -allLow;
@@ -653,7 +671,7 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
                 const auto &t = model->trace(row);
                 if (!t.style.visible)
                     continue;
-                const Range r = decimate(t, graph, left, right, sx, m_indices);
+                const Range r = decimate(t, graph, left, right, sx, m_useDeviceTime, m_indices);
                 allLow = std::min(allLow, r.low);
                 allHigh = std::max(allHigh, r.high);
             }
@@ -684,7 +702,7 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
                 continue;
         }
 
-        const Range range = decimate(t, area, left, right, sx, m_indices);
+        const Range range = decimate(t, area, left, right, sx, m_useDeviceTime, m_indices);
         const Range plotRange = (!m_stacked && sharedRange) ? *sharedRange : range;
         if (m_stacked) {
             const double center = area.center().y();
@@ -699,7 +717,7 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
                     cursorRow = row;
             }
         }
-        appendTrace(root->traces->vertices, t, area, plotRange, left, sx, m_indices,
+        appendTrace(root->traces->vertices, t, area, plotRange, left, sx, m_useDeviceTime, m_indices,
                     m_stacked || primary < 0 || row == primary);
     }
 
@@ -715,7 +733,7 @@ QSGNode *PlotItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         painter->drawLine(QPointF(x, graph.top()), QPointF(x, graph.bottom()));
         const auto time = left + qint64((x - graph.left()) / graph.width() * double(span));
         if (time >= 0)
-            drawCursor(*painter, model->trace(cursorRow), time, m_hover, bounds);
+            drawCursor(*painter, model->trace(cursorRow), time, m_useDeviceTime, m_hover, bounds);
     }
     painter->end();
     root->setOverlay(window()->createTextureFromImage(img, QQuickWindow::TextureHasAlphaChannel));

@@ -114,6 +114,39 @@ Item {
             }
         }
 
+        Label {
+            id: qualityBanner
+            readonly property var quality: page.playback.quality
+            readonly property bool warning: !!quality && (!quality.rxBinPresent
+                    || quality.missingEventSeqs > 0 || quality.cobsErrors + quality.crcErrors > 0)
+            visible: page.ready && !!quality
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            leftPadding: 12
+            rightPadding: 12
+            topPadding: page.shortView ? 4 : 7
+            bottomPadding: page.shortView ? 4 : 7
+            font.pixelSize: 12
+            color: warning ? Theme.amber : Theme.accent
+            background: Rectangle {
+                radius: 7
+                color: Qt.rgba(qualityBanner.color.r, qualityBanner.color.g, qualityBanner.color.b, 0.10)
+            }
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            text: {
+                const q = quality
+                if (!q)
+                    return ""
+                if (!q.rxBinPresent)
+                    return q.csvOnlyLimitation || "仅包含 telemetry.csv，缺少原始 rx.bin，无法统计 DATA_V2 外层事件序号缺口与底层 COBS/CRC 错帧。"
+                return "事件 " + q.dataV2Events + " · 序号缺口 " + q.missingEventSeqs
+                        + " (" + (q.gapRatio * 100).toFixed(2) + "%) · COBS/CRC " + q.cobsErrors + "/" + q.crcErrors
+                        + " · 最差通道 " + Theme.display(q.worstChannel) + " P99 " + q.worstP99Ms.toFixed(2)
+                        + " ms / 最大 " + q.worstMaxMs.toFixed(2) + " ms"
+            }
+        }
+
         Panel {
             Layout.fillHeight: true
             Layout.fillWidth: true

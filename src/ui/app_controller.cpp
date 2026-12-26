@@ -1,12 +1,15 @@
 #include "app_controller.h"
 #include "mcp/mcp_server.h"
+#include "model/quality_report.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QHostAddress>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
@@ -21,6 +24,28 @@
 namespace {
 AppController::McpStartupOptions startupMcp;
 const QString Example = QStringLiteral(":/configs/example_view.json");
+
+QVariantMap qualitySummary(const QJsonObject &report, const QString &reportPath = {})
+{
+    const auto raw = report.value("raw_rx").toObject();
+    const auto summary = report.value("summary").toObject();
+    return {
+        {"rxBinPresent", raw.value("present").toBool()},
+        {"csvOnlyLimitation", report.value("csv_only_limitation").toString()},
+        {"dataV2Events", raw.value("data_v2_events").toInteger()},
+        {"missingEventSeqs", raw.value("missing_event_seqs").toInteger()},
+        {"gapRatio", raw.value("gap_ratio").toDouble()},
+        {"cobsErrors", raw.value("cobs_errors").toInteger()},
+        {"crcErrors", raw.value("crc_errors").toInteger()},
+        {"malformedFrames", raw.value("malformed_frames").toInteger()},
+        {"badPayloads", raw.value("bad_payloads").toInteger()},
+        {"worstChannel", summary.value("worst_channel").toString()},
+        {"worstP99Ms", summary.value("worst_p99_ms").toDouble()},
+        {"worstMaxMs", summary.value("worst_max_interval_ms").toDouble()},
+        {"totalTimeGaps", summary.value("total_time_gaps").toInteger()},
+        {"reportPath", reportPath}
+    };
+}
 
 QString serialText(const sl::Identity &id)
 {
@@ -283,6 +308,10 @@ void AppController::wireLive()
         m_stats = {
             {"rx", s.qos.rxFrames}, {"tx", s.qos.txFrames}, {"rxErrors", s.qos.rxErrors},
             {"txDrops", s.qos.txDrops}, {"gaps", s.gaps}, {"crc", s.decoder.crc},
+            {"duplicates", s.duplicates}, {"outOfOrder", s.outOfOrder},
+            {"hasExtendedQos", s.qos.hasExtended}, {"txQueueDrops", s.qos.txQueueDrops},
+            {"uartTxErrors", s.qos.uartTxErrors}, {"uartTxAborts", s.qos.uartTxAborts},
+            {"uartTxCompleted", s.qos.uartTxCompleted},
             {"cobs", s.decoder.cobs}, {"malformed", s.decoder.malformed + s.decoder.oversized},
             {"frames", s.decoder.frames}, {"invalid", s.invalid}, {"badPayloads", s.badPayloads},
             {"events", s.events}, {"unmatched", s.unmatched}, {"retries", s.retries},
@@ -325,6 +354,15 @@ void AppController::wireFiles()
         m_recording.insert("message", message);
         m_recording.insert("error", error);
         m_recording.insert("canReplay", !dir.isEmpty() && m_recording.value("rows").toLongLong() > 0);
+        if (!dir.isEmpty()) {
+            const auto reportPath = QDir(dir).filePath(QStringLiteral("quality_report.json"));
+            QFile file(reportPath);
+            if (file.open(QIODevice::ReadOnly)) {
+                const auto doc = QJsonDocument::fromJson(file.readAll());
+                if (doc.isObject())
+                    m_recording.insert("quality", qualitySummary(doc.object(), reportPath));
+            }
+        }
         emit recordingChanged();
         announce(message, error);
     });
@@ -341,6 +379,8 @@ void AppController::wireFiles()
         m_replay.insert("durationMs", double(duration) / 1000.0);
         m_replay.insert("loading", false);
         m_replay.insert("ready", true);
+        const auto report = recording::analyzeRecording(m_playbackPath, m_view.gapFactor);
+        m_replay.insert("quality", qualitySummary(report));
         log(QStringLiteral("已加载回放 · %1 路").arg(channels.size()));
         emit replayChanged();
     });
@@ -861,6 +901,7 @@ QVariantMap AppController::view() const
             {"width", m_view.width}, {"height", m_view.height}, {"maximized", m_view.maximized},
             {"page", m_view.page}, {"catalogWidth", m_view.catalogWidth},
             {"catalogVisible", m_view.catalogVisible}, {"stacked", m_view.stacked},
+            {"useDeviceTime", m_view.useDeviceTime}, {"gapFactor", m_view.gapFactor},
             {"seconds", m_view.seconds}, {"recordDirectory", m_view.recordDirectory}};
 }
 
@@ -933,6 +974,28 @@ void AppController::setSeconds(int seconds)
         m_view.seconds = seconds;
         remember();
     }
+}
+
+void AppController::setUseDeviceTime(bool enabled)
+{
+    if (m_view.useDeviceTime == enabled)
+        return;
+    m_view.useDeviceTime = enabled;
+    m_catalog->setUseDeviceTime(enabled);
+    m_replayCatalog->setUseDeviceTime(enabled);
+    emit viewChanged();
+    remember(false);
+}
+
+void AppController::setGapFactor(double factor)
+{
+    if (!ViewConfig::validGapFactor(factor) || m_view.gapFactor == factor)
+        return;
+    m_view.gapFactor = factor;
+    m_catalog->setGapFactor(factor);
+    m_replayCatalog->setGapFactor(factor);
+    emit viewChanged();
+    remember(false);
 }
 
 void AppController::setStacked(bool stacked)
@@ -1024,6 +1087,10 @@ void AppController::restore(const QString &path, bool startup)
         m_saveAllowed = true;
     }
     m_view = std::move(next);
+    for (auto *model : {m_catalog, m_replayCatalog}) {
+        model->setUseDeviceTime(m_view.useDeviceTime);
+        model->setGapFactor(m_view.gapFactor);
+    }
     if (!serialAvailable() && m_view.source == QStringLiteral("serial")) {
         m_view.source = QStringLiteral("mock");
         m_view.mock = true;
@@ -1335,6 +1402,7 @@ void AppController::loadReplay(const QUrl &file)
         return;
     }
     m_playbackPath = path;
+    m_replay.remove("quality");
     m_replay.insert("loading", true);
     emit replayChanged();
     QMetaObject::invokeMethod(m_player, [p = m_player, path] { p->load(path); }, Qt::QueuedConnection);
@@ -1348,6 +1416,7 @@ void AppController::closeReplay()
 
 void AppController::play(bool enabled)
 {
+    m_replayCatalog->resetQualityBaselines();
     QMetaObject::invokeMethod(m_player, [p = m_player, enabled] { p->setPlaying(enabled); },
                               Qt::QueuedConnection);
 }

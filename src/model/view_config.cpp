@@ -45,6 +45,11 @@ bool ViewConfig::validSeconds(int n)
     return n == 2 || n == 5 || n == 10 || n == 20 || n == 30 || n == 60;
 }
 
+bool ViewConfig::validGapFactor(double factor)
+{
+    return factor == 0.0 || (std::isfinite(factor) && factor >= 1.0 && factor <= 100.0);
+}
+
 namespace {
 const QString PresetsKind = QStringLiteral("skywalker-presets");
 
@@ -118,7 +123,8 @@ QJsonObject viewToJson(const ViewConfig &view)
     const QJsonObject layout{
         {"width", view.width}, {"height", view.height}, {"maximized", view.maximized}, {"page", view.page},
         {"catalogWidth", view.catalogWidth}, {"catalogVisible", view.catalogVisible},
-        {"stacked", view.stacked}, {"seconds", view.seconds}
+        {"stacked", view.stacked}, {"seconds", view.seconds},
+        {"use_device_time", view.useDeviceTime}, {"gap_factor", view.gapFactor}
     };
     const QJsonObject mcp{{"enabled", view.mcpEnabled}, {"port", view.mcpPort},
                           {"allowWrite", view.mcpAllowWrite}};
@@ -241,6 +247,14 @@ bool ViewConfig::load(const QString &path, ViewConfig &config, QString &error)
     next.catalogVisible = layout.value("catalogVisible").toBool(true);
     next.stacked = layout.value("stacked").toBool();
     next.seconds = layout.value("seconds").toInt();
+    next.useDeviceTime = layout.value("use_device_time").toBool(next.useDeviceTime);
+    if (layout.contains("gap_factor"))
+        next.gapFactor = layout.value("gap_factor").toDouble(-1.0);
+    if ((layout.contains("use_device_time") && !layout.value("use_device_time").isBool())
+        || !validGapFactor(next.gapFactor)) {
+        error = QStringLiteral("时间基准或断线倍数无效");
+        return false;
+    }
     if (next.width < 320 || next.width > 32768 || next.height < 320 || next.height > 32768
         || next.page < 0 || next.page > 5 || next.catalogWidth < 360 || next.catalogWidth > 800
         || !validSeconds(next.seconds)) {

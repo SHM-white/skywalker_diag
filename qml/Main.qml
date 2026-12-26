@@ -389,6 +389,21 @@ ApplicationWindow {
             anchors.leftMargin: 16
             anchors.rightMargin: 16
             spacing: window.narrow ? 9 : 16
+            HoverHandler { id: qosHover }
+            ToolTip.visible: qosHover.hovered && !mcpHover.hovered
+            ToolTip.delay: 450
+            ToolTip.text: {
+                const s = Backend.stats
+                const extended = s.hasExtendedQos
+                        ? " · UART完成 " + s.uartTxCompleted + " · 队列丢弃 " + s.txQueueDrops
+                          + " · UART错 " + s.uartTxErrors + " · UART中止 " + s.uartTxAborts
+                        : ""
+                return "设备端  发送 " + (s.tx || 0) + extended
+                        + "\n主机端  CRC " + (s.crc || 0) + " · COBS " + (s.cobs || 0)
+                        + " · 畸形帧 " + (s.malformed || 0) + " · 坏载荷 " + (s.badPayloads || 0)
+                        + "\n　　　  序号缺口 " + (s.gaps || 0) + " · 重复 " + (s.duplicates || 0)
+                        + " · 乱序 " + (s.outOfOrder || 0) + " · 显示丢点 " + (s.displayDrops || 0)
+            }
             Label {
                 text: "设备 QoS"
                 font.weight: Font.DemiBold
