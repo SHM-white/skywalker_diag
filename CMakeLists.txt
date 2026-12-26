@@ -22,12 +22,14 @@ qt_add_executable(skywalker_diag
     src/protocol/crc32.h src/protocol/crc32.cpp
     src/protocol/frame.h src/protocol/frame.cpp
     src/protocol/messages.h src/protocol/messages.cpp
+    src/protocol/telemetry_quality.h src/protocol/telemetry_quality.cpp
     src/protocol/client.h src/protocol/client.cpp
     src/transport/transport.h
     src/transport/mock_transport.h src/transport/mock_transport.cpp
     src/transport/replay_transport.h src/transport/replay_transport.cpp
     src/transport/session.h src/transport/session.cpp
     src/model/record_format.h src/model/record_format.cpp
+    src/model/quality_report.h src/model/quality_report.cpp
     src/model/recorder.h src/model/recorder.cpp
     src/model/view_config.h src/model/view_config.cpp
 )

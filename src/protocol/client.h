@@ -1,6 +1,7 @@
 #pragma once
 
 #include "messages.h"
+#include "telemetry_quality.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -81,7 +82,6 @@ private:
     void nextPage(const std::shared_ptr<Pages> &pages);
     void listError(Listing kind, const QString &message);
     void listed(const Pages &pages);
-    void updateRates(const Rates &target);
     void subscribe(const Rates &target);
     void finishRates(bool ok, const QString &message);
     void uncertainRates(const QString &message);
@@ -104,7 +104,7 @@ private:
     QQueue<Request> m_queue;
     QHash<quint32, Request> m_pending;
     LinkStats m_stats;
-    QHash<quint16, quint32> m_sequences;
+    EventSequenceTracker m_eventTracker;
     quint32 m_catalogHash = 0;
     QHash<quint16, Channel> m_channels;
     Rates m_rates;

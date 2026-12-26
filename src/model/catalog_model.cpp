@@ -1,4 +1,5 @@
 #include "catalog_model.h"
+#include "protocol/telemetry_quality.h"
 
 #include <QRegularExpression>
 #include <algorithm>
@@ -7,6 +8,39 @@
 #include <utility>
 
 namespace {
+quint64 sampleTime(quint64 sampleUs, qint64 elapsedUs)
+{
+    return sampleUs ? sampleUs : quint64(std::max<qint64>(0, elapsedUs));
+}
+
+bool recordInterval(ChannelQuality &q, const sl::Sample &s, double hz, double gapFactor)
+{
+    const qint64 dtUs = q.prevSampleUs && s.sampleUs > q.prevSampleUs
+        ? qint64(s.sampleUs - q.prevSampleUs) : s.elapsedUs - q.prevElapsedUs;
+    if (dtUs <= 0)
+        return false;
+
+    constexpr size_t window = 512;
+    if (q.intervalsUs.size() < window) {
+        q.intervalsUs.push_back(dtUs);
+    } else {
+        q.intervalsUs[q.head] = dtUs;
+        q.head = (q.head + 1) % window;
+    }
+    q.intervalsDirty = true;
+    q.maxIntervalMs = std::max(q.maxIntervalMs, double(dtUs) / 1000.0);
+    if (!q.validIntervals)
+        q.firstSampleUs = sampleTime(q.prevSampleUs, q.prevElapsedUs);
+    ++q.validIntervals;
+    q.lastSampleUs = sampleTime(s.sampleUs, s.elapsedUs);
+    q.effectiveHz = q.lastSampleUs > q.firstSampleUs
+        ? double(q.validIntervals) * 1e6 / double(q.lastSampleUs - q.firstSampleUs) : 0.0;
+    const bool gap = hz > 0 && gapFactor > 0 && double(dtUs) > (1'000'000.0 / hz) * gapFactor;
+    if (gap)
+        ++q.timeGapCount;
+    return gap;
+}
+
 QString expandAlias(const QString &token)
 {
     const QString lower = token.toLower();
@@ -146,13 +180,14 @@ void History::append(Point point)
     }
 }
 
-int History::lowerBound(qint64 timeUs) const
+int History::lowerBound(qint64 timeUs, bool useDeviceTime) const
 {
     int first = 0;
     int last = count();
     while (first < last) {
         const int mid = first + (last - first) / 2;
-        if (at(mid).timeUs < timeUs)
+        const auto &p = at(mid);
+        if ((useDeviceTime ? p.deviceTimeUs : p.timeUs) < timeUs)
             first = mid + 1;
         else
             last = mid;
@@ -217,7 +252,9 @@ QHash<int, QByteArray> CatalogModel::roleNames() const
         {ActiveHzRole, "activeHz"}, {ColorRole, "traceColor"}, {AutomaticRole, "autoRange"},
         {LowRole, "rangeLow"}, {HighRole, "rangeHigh"}, {VisibleRole, "traceVisible"},
         {ValueRole, "valueText"}, {ValidRole, "validNow"}, {SequenceRole, "sampleSequence"},
-        {SampleTimeRole, "sampleTime"}, {HasSampleRole, "hasSample"}
+        {SampleTimeRole, "sampleTime"}, {HasSampleRole, "hasSample"},
+        {EffectiveHzRole, "effectiveHz"}, {JitterMsRole, "jitterMs"}, {P95MsRole, "p95Ms"},
+        {P99MsRole, "p99Ms"}, {MaxGapMsRole, "maxGapMs"}, {TimeGapCountRole, "timeGapCount"}
     };
 }
 
@@ -244,6 +281,12 @@ QVariant CatalogModel::data(const QModelIndex &idx, int role) const
     case HighRole: return t.style.high;
     case VisibleRole: return t.style.visible;
     case HasSampleRole: return t.present;
+    case EffectiveHzRole: return t.quality.effectiveHz;
+    case JitterMsRole: return t.quality.jitterMs;
+    case P95MsRole: return t.quality.p95Ms;
+    case P99MsRole: return t.quality.p99Ms;
+    case MaxGapMsRole: return t.quality.maxIntervalMs;
+    case TimeGapCountRole: return t.quality.timeGapCount;
     case ValidRole: return t.present && t.latest.valid;
     case SequenceRole: return t.present ? QString::number(t.latest.sequence) : QStringLiteral("—");
     case SampleTimeRole: return t.present ? QString::number(t.latest.sampleUs) : QStringLiteral("—");
@@ -265,6 +308,7 @@ void CatalogModel::resetTrace(Trace &t)
 {
     t.present = false;
     t.latest = {};
+    t.quality = {};
     const auto rate = m_replay ? t.channel.maxHz : t.channel.currentHz;
     t.history.reset(rate);
 }
@@ -297,6 +341,8 @@ void CatalogModel::populate(const sl::Channels &channels, const TraceStyles &sty
     m_byIndex.clear();
     m_valuesDirty = false;
     m_nowUs = 0;
+    m_hasDeviceOrigin = false;
+    m_deviceOriginUs = m_deviceNowUs = 0;
     for (const auto &c : channels) {
         const int row = rowCountValue();
         m_byIndex.insert(c.index, row);
@@ -409,6 +455,31 @@ void CatalogModel::recalculate()
     emit filterChanged();
 }
 
+void CatalogModel::setUseDeviceTime(bool enabled)
+{
+    if (m_useDeviceTime == enabled)
+        return;
+    m_useDeviceTime = enabled;
+    emit timebaseChanged();
+    emit frameChanged();
+}
+
+void CatalogModel::setGapFactor(double factor)
+{
+    if (!std::isfinite(factor) || factor < 0 || factor == m_gapFactor)
+        return;
+    m_gapFactor = factor;
+    emit gapFactorChanged();
+}
+
+void CatalogModel::resetQualityBaselines()
+{
+    for (auto &t : m_rows) {
+        t.quality.baselineReset = true;
+        t.quality.hasPrevValid = false;
+    }
+}
+
 void CatalogModel::append(const sl::Samples &samples)
 {
     for (const auto &s : samples) {
@@ -418,8 +489,30 @@ void CatalogModel::append(const sl::Samples &samples)
         auto &t = m_rows[size_t(row)];
         if (!t.active || s.type != t.channel.type)
             continue;
-        const bool gap = !s.valid || !t.present || !t.latest.valid;
-        t.history.append({s.elapsedUs, s.valid ? s.value : std::numeric_limits<double>::quiet_NaN(), gap});
+        if (!m_hasDeviceOrigin && s.sampleUs) {
+            m_deviceOriginUs = qint64(s.sampleUs);
+            m_hasDeviceOrigin = true;
+        }
+        auto &q = t.quality;
+        const qint64 rawDeviceUs = s.sampleUs ? qint64(s.sampleUs) - m_deviceOriginUs : s.elapsedUs;
+        const bool deviceJumpBack = t.present && rawDeviceUs < q.lastDeviceTimeUs;
+        const qint64 deviceTimeUs = deviceJumpBack ? q.lastDeviceTimeUs : rawDeviceUs;
+        m_deviceNowUs = std::max(m_deviceNowUs, deviceTimeUs);
+
+        bool timeGap = false;
+        if (s.valid && !q.baselineReset && q.hasPrevValid && !deviceJumpBack)
+            timeGap = recordInterval(q, s, t.channel.currentHz, m_gapFactor);
+        const bool gap = !s.valid || !t.present || !t.latest.valid || q.baselineReset
+            || deviceJumpBack || timeGap;
+        t.history.append({s.elapsedUs, deviceTimeUs,
+                          s.valid ? s.value : std::numeric_limits<double>::quiet_NaN(), gap});
+        q.lastDeviceTimeUs = deviceTimeUs;
+        q.hasPrevValid = s.valid;
+        if (s.valid) {
+            q.prevSampleUs = s.sampleUs;
+            q.prevElapsedUs = s.elapsedUs;
+            q.baselineReset = false;
+        }
         t.latest = s;
         t.present = true;
         m_valuesDirty = true;
@@ -439,14 +532,29 @@ void CatalogModel::notifyValues()
 {
     m_valuesTimer.restart();
     m_valuesDirty = false;
+    for (int row : std::as_const(m_activeRows)) {
+        auto &t = m_rows[size_t(row)];
+        auto &q = t.quality;
+        if (!q.intervalsDirty)
+            continue;
+        const auto stats = sl::computeIntervalStats(q.intervalsUs, t.channel.currentHz, m_gapFactor);
+        q.jitterMs = stats.jitterMs;
+        q.p95Ms = stats.p95Ms;
+        q.p99Ms = stats.p99Ms;
+        q.intervalsDirty = false;
+    }
     if (!m_activeRows.isEmpty())
         emit dataChanged(index(m_activeRows.constFirst()), index(m_activeRows.constLast()),
-                         {ValueRole, ValidRole, SequenceRole, SampleTimeRole, HasSampleRole});
+                         {ValueRole, ValidRole, SequenceRole, SampleTimeRole, HasSampleRole,
+                          EffectiveHzRole, JitterMsRole, P95MsRole, P99MsRole, MaxGapMsRole,
+                          TimeGapCountRole});
 }
 
 void CatalogModel::clearHistory()
 {
     m_nowUs = 0;
+    m_hasDeviceOrigin = false;
+    m_deviceOriginUs = m_deviceNowUs = 0;
     for (auto &t : m_rows)
         resetTrace(t);
     notifyValues();

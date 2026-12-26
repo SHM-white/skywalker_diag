@@ -1,14 +1,48 @@
+#include "model/quality_report.h"
 #include "ui/app_controller.h"
 #include <QColor>
 #include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QPalette>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QStyleHints>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace {
+int analyze(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    const auto args = app.arguments();
+    const bool write = args.size() == 4 && args.last() == QStringLiteral("--write");
+    if ((args.size() != 3 && !write) || args.at(1) != QStringLiteral("--analyze")
+        || args.at(2).isEmpty() || args.at(2) == QStringLiteral("--write")) {
+        std::fputs("Usage: skywalker_diag --analyze <dir_or_csv> [--write]\n", stderr);
+        return 1;
+    }
+    const QString path = args.at(2);
+    const auto report = recording::analyzeRecording(path);
+    const auto json = QJsonDocument(report).toJson(QJsonDocument::Indented);
+    if (std::fwrite(json.constData(), 1, size_t(json.size()), stdout) != size_t(json.size())
+        || std::fflush(stdout) != 0 || report.contains("error"))
+        return 1;
+    if (write) {
+        const QFileInfo input(path);
+        const auto directory = input.isDir() ? input.absoluteFilePath() : input.absolutePath();
+        QString error;
+        if (!recording::saveQualityReport(directory, report, &error)) {
+            std::fprintf(stderr, "%s\n", qUtf8Printable(error));
+            return 1;
+        }
+    }
+    return 0;
+}
+
 QPalette darkPalette()
 {
     const QColor text("#edf4fc");
@@ -45,6 +79,10 @@ QPalette darkPalette()
 
 int main(int argc, char *argv[])
 {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--analyze") == 0)
+            return analyze(argc, argv);
+
     QGuiApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("SkyWalker"));
     QCoreApplication::setApplicationName(QStringLiteral("SkyWalkerDiag"));

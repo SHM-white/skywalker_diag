@@ -1,5 +1,6 @@
 #include "recorder.h"
 
+#include "quality_report.h"
 #include "record_format.h"
 #include <QDateTime>
 #include <QDir>
@@ -116,6 +117,7 @@ bool Recorder::metadata(const QString &state, const QString &reason)
                                                     QTimeZone::UTC).toString(Qt::ISODateWithMs)},
         {"start_host_us", m_info.hostStartUs}, {"duration_us", m_duration},
         {"csv", QStringLiteral("telemetry.csv")}, {"raw_rx", QStringLiteral("rx.bin")},
+        {"quality_report", QStringLiteral("quality_report.json")},
         {"rows", m_rows}, {"csv_bytes", m_csvBytes}, {"rx_bytes", m_rawBytes},
         {"channels", catalog}, {"subscriptions", m_history}
     };
@@ -185,6 +187,9 @@ void Recorder::finish(const QString &reason, bool error)
         message += QStringLiteral(" · 文件可能未写完整");
         error = true;
     }
+    QString reportError;
+    if (!recording::writeQualityReport(m_directory, &reportError))
+        message += QStringLiteral(" · 质量报告生成失败 · ") + reportError;
     if (!metadata(error ? QStringLiteral("error") : QStringLiteral("closed"), message)) {
         message += QStringLiteral(" · 元数据保存失败");
         error = true;

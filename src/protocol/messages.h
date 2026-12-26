@@ -60,6 +60,11 @@ struct Qos {
     quint32 rxErrors = 0;
     quint32 txFrames = 0;
     quint32 txDrops = 0;
+    quint32 txQueueDrops = 0;
+    quint32 uartTxErrors = 0;
+    quint32 uartTxAborts = 0;
+    quint32 uartTxCompleted = 0;
+    bool hasExtended = false;
 };
 
 struct ConfigState {
@@ -135,6 +140,8 @@ struct LinkStats {
     Qos qos;
     DecodeStats decoder;
     quint64 gaps = 0;
+    quint64 duplicates = 0;
+    quint64 outOfOrder = 0;
     quint64 invalid = 0;
     quint64 badPayloads = 0;
     quint64 retries = 0;
@@ -195,6 +202,19 @@ private:
     qsizetype m_pos = 0;
     bool m_ok = true;
 };
+
+inline Qos readQos(Reader &r)
+{
+    Qos qos{r.u32(), r.u32(), r.u32(), r.u32()};
+    if (r.left() >= 16) {
+        qos.txQueueDrops = r.u32();
+        qos.uartTxErrors = r.u32();
+        qos.uartTxAborts = r.u32();
+        qos.uartTxCompleted = r.u32();
+        qos.hasExtended = true;
+    }
+    return qos;
+}
 
 QByteArray packChannel(const Channel &entry);
 Channel readChannel(Reader &r);

@@ -59,6 +59,7 @@ void Client::start()
 {
     stop();
     m_decoder.reset();
+    m_eventTracker.reset();
     m_stats = {};
     m_clock.start();
     m_hostStartUs = QDateTime::currentMSecsSinceEpoch() * 1000;
@@ -75,7 +76,7 @@ void Client::stop()
     m_active = m_live = m_changingRates = m_editing = m_readAfterWrite = m_haveSchema = false;
     m_pending.clear();
     m_queue.clear();
-    m_sequences.clear();
+    m_eventTracker.reset();
     m_channels.clear();
     m_rates.clear();
     m_parameters.clear();
@@ -239,14 +240,17 @@ void Client::eventData(const Frame &frame)
         }
     }
 
-    ++m_stats.events;
+    m_eventTracker.observe(frame.sequence);
+    m_stats.events = m_eventTracker.events;
+    m_stats.gaps = m_eventTracker.gaps;
+    m_stats.duplicates = m_eventTracker.duplicates;
+    m_stats.outOfOrder = m_eventTracker.outOfOrder;
     const qint64 elapsed = elapsedUs();
     for (auto &s : samples) {
         s.elapsedUs = elapsed;
         s.hostUs = m_hostStartUs + elapsed;
         if (!s.valid)
             ++m_stats.invalid;
-        m_sequences.insert(s.index, s.sequence);
     }
     if (!samples.isEmpty())
         emit samplesReceived(samples);
@@ -282,7 +286,7 @@ void Client::fetchQos()
     enqueue(System::Id, System::QosGet, {}, [this](const Reply &reply) {
         if (reply.ok() && reply.body.size() >= 16) {
             Reader r(reply.body);
-            m_stats.qos = Qos{r.u32(), r.u32(), r.u32(), r.u32()};
+            m_stats.qos = readQos(r);
             m_qosMisses = 0;
         } else if (reply.status == Status::UnsupportedMessage) {
             // A device under development may still be missing the counters.
@@ -462,7 +466,7 @@ void Client::listed(const Pages &p)
                 failLink(QStringLiteral("订阅状态变化，重新读取目录"));
                 return;
             }
-            updateRates(actual);
+            m_rates = actual;
             finishRates(false, m_reconcileError + QStringLiteral("，已重新读取实际订阅"));
             return;
         }
@@ -549,7 +553,7 @@ void Client::setRates(const Rates &target)
             uncertainRates(QStringLiteral("取消订阅回执与请求不一致"));
             return;
         }
-        updateRates(kept);
+        m_rates = kept;
         if (target.isEmpty())
             finishRates(true, QStringLiteral("已取消全部订阅"));
         else
@@ -576,18 +580,9 @@ void Client::subscribe(const Rates &target)
             uncertainRates(QStringLiteral("订阅回执与请求不一致"));
             return;
         }
-        updateRates(target);
+        m_rates = target;
         finishRates(true, QStringLiteral("已订阅 %1 路 · %2 标量/秒").arg(count).arg(rate));
     });
-}
-
-void Client::updateRates(const Rates &target)
-{
-    for (auto it = m_channels.cbegin(); it != m_channels.cend(); ++it) {
-        if (m_rates.value(it.key()) != target.value(it.key()))
-            m_sequences.remove(it.key());
-    }
-    m_rates = target;
 }
 
 void Client::uncertainRates(const QString &message)

@@ -193,7 +193,9 @@ Status MockTransport::system(const Frame &f, Writer &out)
         out.u8(Version).u8(0).u16(MaxPayload).u32(0x3f).u8(1).u8(4).u16(0x000f);
         break;
     case System::QosGet:
-        out.u32(m_qos.rxFrames).u32(m_qos.rxErrors).u32(m_qos.txFrames).u32(m_qos.txDrops);
+        out.u32(m_qos.rxFrames).u32(m_qos.rxErrors).u32(m_qos.txFrames).u32(m_qos.txDrops)
+            .u32(m_qos.txQueueDrops).u32(m_qos.uartTxErrors).u32(m_qos.uartTxAborts)
+            .u32(m_qos.txFrames);
         break;
     case System::QosReset:
         m_qos = {};

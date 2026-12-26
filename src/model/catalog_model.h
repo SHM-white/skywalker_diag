@@ -14,7 +14,8 @@
 class History {
 public:
     struct Point {
-        qint64 timeUs;
+        qint64 timeUs;       // Host monotonic arrival time
+        qint64 deviceTimeUs; // Device sample time relative to the session origin
         double value;
         bool gap;
     };
@@ -23,7 +24,7 @@ public:
     void append(Point point);
     int count() const { return int(m_points.size()); }
     const Point &at(int i) const { return m_points[(m_head + i) % m_points.size()]; }
-    int lowerBound(qint64 timeUs) const;
+    int lowerBound(qint64 timeUs, bool useDeviceTime = false) const;
 
 private:
     std::vector<Point> m_points;
@@ -31,10 +32,31 @@ private:
     size_t m_limit = 0;
 };
 
+struct ChannelQuality {
+    std::vector<qint64> intervalsUs;
+    size_t head = 0;
+    double effectiveHz = 0.0;
+    double jitterMs = 0.0;
+    double p95Ms = 0.0;
+    double p99Ms = 0.0;
+    double maxIntervalMs = 0.0;
+    quint64 timeGapCount = 0;
+    quint64 validIntervals = 0;
+    quint64 firstSampleUs = 0;
+    quint64 lastSampleUs = 0;
+    quint64 prevSampleUs = 0;
+    qint64 prevElapsedUs = 0;
+    qint64 lastDeviceTimeUs = 0;
+    bool hasPrevValid = false;
+    bool baselineReset = true;
+    bool intervalsDirty = false;
+};
+
 struct Trace {
     sl::Channel channel;
     TraceStyle style;
     History history;
+    ChannelQuality quality;
     sl::Sample latest;
     bool present = false;
     bool active = false;
@@ -58,11 +80,14 @@ class CatalogModel : public QAbstractListModel {
     Q_PROPERTY(int filteredCount READ filteredCount NOTIFY filterChanged)
     Q_PROPERTY(int filteredSelectableCount READ filteredSelectableCount NOTIFY filterChanged)
     Q_PROPERTY(int filteredSelectedCount READ filteredSelectedCount NOTIFY filterChanged)
+    Q_PROPERTY(bool useDeviceTime READ useDeviceTime WRITE setUseDeviceTime NOTIFY timebaseChanged)
+    Q_PROPERTY(double gapFactor READ gapFactor WRITE setGapFactor NOTIFY gapFactorChanged)
 public:
     enum Role {
         SourceRowRole = Qt::UserRole + 1, SourceIndexRole, NameRole, UnitRole, TypeRole, MaxHzRole,
         SelectedRole, RateRole, ActiveRole, ActiveHzRole, ColorRole, AutomaticRole, LowRole, HighRole,
-        VisibleRole, ValueRole, ValidRole, SequenceRole, SampleTimeRole, HasSampleRole
+        VisibleRole, ValueRole, ValidRole, SequenceRole, SampleTimeRole, HasSampleRole,
+        EffectiveHzRole, JitterMsRole, P95MsRole, P99MsRole, MaxGapMsRole, TimeGapCountRole
     };
 
     explicit CatalogModel(QObject *parent = nullptr);
@@ -96,6 +121,11 @@ public:
     void append(const sl::Samples &samples);
     void advance(qint64 timeUs, bool forceValues = false);
     void clearHistory();
+    bool useDeviceTime() const { return m_useDeviceTime; }
+    void setUseDeviceTime(bool enabled);
+    double gapFactor() const { return m_gapFactor; }
+    void setGapFactor(double factor);
+    Q_INVOKABLE void resetQualityBaselines();
 
     Q_INVOKABLE void choose(int row, bool selected);
     Q_INVOKABLE bool changeRate(int row, const QString &text);
@@ -114,6 +144,8 @@ public:
     const Trace &trace(int row) const { return m_rows.at(size_t(row)); }
     const QList<int> &activeRows() const { return m_activeRows; }
     qint64 nowUs() const { return m_nowUs; }
+    qint64 deviceNowUs() const { return m_deviceNowUs; }
+    qint64 currentTimeUs(bool useDeviceTime) const { return useDeviceTime ? m_deviceNowUs : m_nowUs; }
 
 signals:
     void summaryChanged();
@@ -121,6 +153,8 @@ signals:
     void preferencesChanged();
     void problem(const QString &message);
     void frameChanged();
+    void timebaseChanged();
+    void gapFactorChanged();
 
 private:
     bool validRow(int row) const { return row >= 0 && row < rowCountValue(); }
@@ -142,6 +176,11 @@ private:
     QList<int> m_activeRows;
     QElapsedTimer m_valuesTimer;
     qint64 m_nowUs = 0;
+    bool m_useDeviceTime = false;
+    double m_gapFactor = 3.0;
+    bool m_hasDeviceOrigin = false;
+    qint64 m_deviceOriginUs = 0;
+    qint64 m_deviceNowUs = 0;
     int m_selected = 0;
     int m_total = 0;
     int m_minimumBitRate = 0;
