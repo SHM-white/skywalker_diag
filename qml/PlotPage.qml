@@ -54,16 +54,22 @@ Item {
         return '"' + String(value).replace(/"/g, '""') + '"'
     }
 
-    function snapshotRow(index) {
-        const row = channelRows.items.get(index).model
+    function plottedChannelName(row) {
         const plotted = row.plotted ?? row.inPlot ?? row.selected ?? row.checked
                         ?? row.active ?? row.visible ?? row.enabled
         if (!plotted)
             return null
-        const name = row.name ?? row.keyName ?? row.displayName ?? row.label ?? row.display
+        return row.name ?? row.keyName ?? row.displayName ?? row.label ?? row.display
+    }
+
+    function snapshotRow(index) {
+        const row = channelRows.items.get(index).model
+        const name = plottedChannelName(row)
+        if (name == null)
+            return null
         const value = row.latestValue ?? row.latest ?? row.lastValue ?? row.value
                       ?? row.valueText ?? row.latestText ?? row.lastText
-        return name != null && value != null ? { name: name, value: value } : null
+        return value != null ? { name: name, value: value } : null
     }
 
     function hasSnapshotData() {
@@ -74,6 +80,13 @@ Item {
         return false
     }
 
+    function copyText(text) {
+        csvClipboard.text = text
+        csvClipboard.selectAll()
+        csvClipboard.copy()
+        csvClipboard.clear()
+    }
+
     function copySnapshot() {
         const lines = ["channel,value"]
         for (let i = 0; i < channelRows.items.count; ++i) {
@@ -81,13 +94,22 @@ Item {
             if (row)
                 lines.push(csvField(row.name) + "," + csvField(row.value))
         }
-        if (lines.length > 1) {
-            csvClipboard.text = lines.join("\r\n")
-            csvClipboard.selectAll()
-            csvClipboard.copy()
-            csvClipboard.clear()
-        }
+        if (lines.length > 1)
+            copyText(lines.join("\r\n"))
         snapshotStatus.text = lines.length > 1 ? "已复制 " + (lines.length - 1) + " 项" : "暂无快照"
+        snapshotFeedback.restart()
+    }
+
+    function copyChannelNames() {
+        const names = []
+        for (let i = 0; i < channelRows.items.count; ++i) {
+            const name = plottedChannelName(channelRows.items.get(i).model)
+            if (name != null)
+                names.push(name)
+        }
+        if (names.length > 0)
+            copyText(names.join("\n"))
+        snapshotStatus.text = names.length > 0 ? "已复制 " + names.length + " 个通道名" : "暂无绘图通道"
         snapshotFeedback.restart()
     }
 
@@ -269,6 +291,12 @@ Item {
                     text: "复制快照"
                     hint: "复制当前绘图通道名称和最新值为 CSV（Ctrl+E）"
                     onClicked: page.copySnapshot()
+                }
+                ActionButton {
+                    compact: true
+                    text: "复制列表"
+                    hint: "复制当前绘图通道名，每行一个"
+                    onClicked: page.copyChannelNames()
                 }
             }
             TraceView {
