@@ -190,7 +190,7 @@ Item {
             Layout.preferredHeight: toolbar.columns === 3 ? 98 : page.compact ? 54 : 63
             GridLayout {
                 id: toolbar
-                columns: page.width < 520 ? 3 : 6
+                columns: page.width < 520 ? 3 : 7
                 anchors.fill: parent
                 anchors.leftMargin: 14
                 anchors.rightMargin: 14
@@ -237,6 +237,7 @@ Item {
                     textFormat: TextEdit.PlainText
                 }
                 Timer { id: pathFeedback; interval: 1500 }
+                Timer { id: stateFeedback; interval: 1500 }
                 ActionButton {
                     visible: page.ready && !page.loading && !!page.playback.path
                     compact: true
@@ -248,6 +249,26 @@ Item {
                         pathClipboard.copy()
                         pathClipboard.clear()
                         pathFeedback.restart()
+                    }
+                }
+                ActionButton {
+                    visible: page.ready && !page.loading
+                    compact: true
+                    text: stateFeedback.running ? "已复制" : "复制状态"
+                    hint: "复制回放状态、路径、进度和倍速"
+                    onClicked: {
+                        pathClipboard.text = [
+                            "回放：" + (page.playback.ready ? "已就绪" : "未就绪"),
+                            "状态：" + (page.playback.playing ? "播放中" : "已暂停"),
+                            "路径：" + page.playback.path,
+                            "进度：" + Theme.clock(page.playback.positionMs, true)
+                                    + " / " + Theme.clock(page.playback.durationMs, true),
+                            "倍速：" + page.playback.speed + " 倍"
+                        ].join("\n")
+                        pathClipboard.selectAll()
+                        pathClipboard.copy()
+                        pathClipboard.clear()
+                        stateFeedback.restart()
                     }
                 }
                 ActionButton {

@@ -287,5 +287,6 @@ mkdir -p dist
 - 调用 `get_recording_summary` 或读取 `skywalker://recordings/summary` 可查看当前录制状态（`recordingState`）、录制会话总数（`totalRecordings`）和最新录制会话（`newest`，含元数据）。没有录制会话时，`newest` 为 `null`。
 - 调用 `get_recording_quality` 时，可用 `name` 指定 `SL2_` 开头的录制会话名或 CSV 文件的绝对路径。省略 `name` 或读取 `skywalker://recording/quality` 时，优先分析当前加载的回放，未加载时分析最新录制。没有可用录制时会返回提示。
 - 在回放页（`ReplayPage`）点击「质量报告」可打开报告弹窗。点击「复制摘要」将提示信息和报告摘要一起复制到剪贴板，按钮会短暂显示「已复制」。
+- 回放就绪后，点击「复制路径」旁的「复制状态」可复制就绪状态、播放或暂停状态、文件路径、当前位置、总时长和倍速。
 
 `list_parameters` 查看缓存，`read_parameters` 从在线设备刷新。写参前请先处理界面中未提交的修改。将 `diag.mode` 改为 3 以外的值会断开 SirinLink，须显式传入 `allowModeChange: true`。UDP JSON 源始终只读。
