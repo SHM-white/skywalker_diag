@@ -336,6 +336,9 @@ QJsonArray toolDefinitions()
         "5 seconds and 200 points. Set maxPoints to 0 for statistics only.", true,
         {{"channels", QJsonObject{{"type", "array"}, {"items", text}}}, {"target", target},
          {"windowSec", number}, {"maxPoints", number}});
+    add("get_channel_stats", "Read count, min, max, mean and latest for finite samples in one channel or all "
+        "cached or active channels. The window defaults to 5 seconds.", true,
+        {{"channel", text}, {"target", target}, {"windowSec", number}});
     add("list_parameters", "Inspect cached typed parameters, limits and pending GUI edits.", true, {{"filter", text}});
     add("read_parameters", "Refresh parameter values from the connected SirinLink device.", true);
     add("list_recordings", "List recording sessions, CSV paths and metadata, newest first.", true);
@@ -374,7 +377,7 @@ const QMap<QString, QString> Resources{
     {"skywalker://status", "get_status"}, {"skywalker://motors", "get_motor_status"},
     {"skywalker://channels", "list_channels"}, {"skywalker://parameters", "list_parameters"},
     {"skywalker://journal", "get_journal"}, {"skywalker://qos", "get_qos_summary"},
-    {"skywalker://recording/quality", "get_recording_quality"}
+    {"skywalker://recording/quality", "get_recording_quality"}, {"skywalker://presets", "list_presets"}
 };
 
 QString resolveQualityRecording(AppController *c, const QJsonObject &args, QString &target);
@@ -557,7 +560,7 @@ QHash<QString, int> channelRows(const CatalogModel *catalog)
     return rows;
 }
 
-QJsonObject sampleSeries(const Trace &trace, qint64 startUs, int maxPoints)
+QJsonObject sampleSeries(const Trace &trace, qint64 startUs, int maxPoints, bool statsOnly)
 {
     const auto &history = trace.history;
     const int begin = history.lowerBound(startUs);
@@ -569,7 +572,7 @@ QJsonObject sampleSeries(const Trace &trace, qint64 startUs, int maxPoints)
         const auto &point = history.at(i);
         if (i > 0 && point.gap)
             ++gaps;
-        if (std::isnan(point.value))
+        if (!std::isfinite(point.value))
             continue;
         if (!valid) {
             firstUs = point.timeUs;
@@ -584,6 +587,11 @@ QJsonObject sampleSeries(const Trace &trace, qint64 startUs, int maxPoints)
         m2 += diff * (last - mean);
     }
     const auto stat = [valid](double value) { return valid ? QJsonValue(value) : QJsonValue(); };
+    if (statsOnly) {
+        return {{"name", trace.channel.name}, {"unit", trace.channel.unit}, {"index", trace.channel.index},
+                {"count", valid}, {"min", stat(low)}, {"max", stat(high)}, {"mean", stat(mean)},
+                {"latest", stat(last)}};
+    }
     QJsonObject series{
         {"name", trace.channel.name}, {"unit", trace.channel.unit}, {"index", trace.channel.index},
         {"totalPoints", total}, {"validPoints", valid}, {"gapCount", gaps},
@@ -599,23 +607,31 @@ QJsonObject sampleSeries(const Trace &trace, qint64 startUs, int maxPoints)
             const int offset = count == 1 ? total - 1 : int(std::llround(double(i) * (total - 1) / (count - 1)));
             const auto &point = history.at(begin + offset);
             samples.append(QJsonArray{(point.timeUs - startUs) / 1e6,
-                                      std::isnan(point.value) ? QJsonValue() : QJsonValue(point.value)});
+                                      std::isfinite(point.value) ? QJsonValue(point.value) : QJsonValue()});
         }
         series.insert("samples", samples);
     }
     return series;
 }
 
-QJsonObject channelSamples(const CatalogModel *catalog, const QString &target, const QJsonObject &args)
+QJsonObject channelSamples(const CatalogModel *catalog, const QString &target, const QJsonObject &args, bool statsOnly)
 {
     const double window = std::clamp(args.value("windowSec").toDouble(5.0), 0.1, 60.0);
     const int maxPoints = int(std::clamp(args.value("maxPoints").toDouble(200), 0.0, 1000.0));
     const auto now = catalog->nowUs();
     const auto start = now - qint64(std::llround(window * 1e6));
-    const auto requested = args.value("channels").toArray();
+    auto requested = args.value("channels").toArray();
+    if (statsOnly && args.contains("channel"))
+        requested.append(args.value("channel"));
     QList<int> selected;
     QJsonArray missing;
-    if (requested.isEmpty()) {
+    if (requested.isEmpty() && statsOnly) {
+        for (int row = 0; row < catalog->rowCountValue(); ++row) {
+            const auto &trace = catalog->trace(row);
+            if (trace.active || trace.history.count() > 0)
+                selected.append(row);
+        }
+    } else if (requested.isEmpty()) {
         selected = catalog->activeRows().mid(0, 16);
     } else {
         auto rows = channelRows(catalog);
@@ -633,7 +649,7 @@ QJsonObject channelSamples(const CatalogModel *catalog, const QString &target, c
     }
     QJsonArray series;
     for (int row : selected)
-        series.append(sampleSeries(catalog->trace(row), start, maxPoints));
+        series.append(sampleSeries(catalog->trace(row), start, maxPoints, statsOnly));
     return {{"target", target}, {"nowUs", now}, {"windowSec", window}, {"series", series}, {"missing", missing}};
 }
 
@@ -717,10 +733,12 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
     }
     if (tool == "get_motor_status")
         return motorStatus(c);
-    if (tool == "list_channels" || tool == "get_channel_samples") {
+    if (tool == "list_channels" || tool == "get_channel_samples" || tool == "get_channel_stats") {
         const auto target = args.value("target").toString("live");
         const auto *catalog = target == "replay" ? c->replayCatalog() : c->catalog();
-        return tool == "list_channels" ? listChannels(catalog, target, args) : channelSamples(catalog, target, args);
+        if (tool == "list_channels")
+            return listChannels(catalog, target, args);
+        return channelSamples(catalog, target, args, tool == "get_channel_stats");
     }
     if (tool == "list_parameters") {
         const auto *model = c->parameters();
