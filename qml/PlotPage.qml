@@ -7,6 +7,116 @@ Item {
     id: page
     readonly property bool singlePane: width < 790 || height < 420
     property bool choosing: false
+
+    readonly property Item focusItem: Window.activeFocusItem
+    readonly property bool shortcutsEnabled: visible && enabled && Backend.online
+                                             && !(focusItem instanceof TextInput)
+                                             && !(focusItem instanceof TextEdit)
+
+    // Look only for existing controls in the two panes, skipping data delegates.
+    function findControl(root, matches) {
+        if (!root || root instanceof ListView || root instanceof TableView)
+            return null
+        if (matches(root))
+            return root
+        for (const child of root.children) {
+            const found = findControl(child, matches)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    readonly property Item pauseButton: findControl(plot, item =>
+        typeof item.clicked === "function"
+        && /^(暂停|冻结|继续|恢复|解冻)(实时|绘图|更新|刷新)?$|^(pause|resume|freeze|unfreeze)$/i.test(item.text))
+    readonly property TextField searchField: findControl(channels, item =>
+        item instanceof TextField && /搜索|筛选|过滤|查找|名称|关键字|关键词|search|filter/i.test(item.placeholderText))
+
+    Shortcut {
+        sequence: "Space"
+        autoRepeat: false
+        enabled: page.shortcutsEnabled && page.pauseButton !== null
+                 && page.pauseButton.visible && page.pauseButton.enabled
+        onActivated: {
+            const button = page.pauseButton
+            if (typeof button.click === "function") {
+                button.click()
+            } else {
+                if (button instanceof AbstractButton && button.checkable)
+                    button.toggle()
+                button.clicked()
+            }
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+F"
+        autoRepeat: false
+        enabled: page.shortcutsEnabled && page.searchField !== null
+                 && page.searchField.enabled && !page.searchField.readOnly
+                 && (!channels.visible || page.searchField.visible)
+        onActivated: {
+            if (page.singlePane)
+                page.choosing = true
+            else if (!channels.visible)
+                Backend.showCatalog(true)
+            if (page.searchField.visible)
+                page.searchField.forceActiveFocus(Qt.ShortcutFocusReason)
+        }
+    }
+
+    ToolButton {
+        id: clearSearch
+        parent: page.searchField || page
+        anchors.right: parent.right
+        anchors.rightMargin: 2
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(26, parent.height)
+        height: width
+        visible: page.searchField !== null && page.searchField.length > 0 && !page.searchField.readOnly
+                 && !page.findControl(page.searchField.parent, item =>
+                     item !== clearSearch && typeof item.clicked === "function"
+                     && /^(×|清空|清除|clear)(搜索|筛选|过滤)?$/i.test(item.text))
+        focusPolicy: Qt.NoFocus
+        text: "×"
+        palette.buttonText: Theme.accent
+        Accessible.name: "清空搜索"
+        ToolTip.visible: hovered
+        ToolTip.text: Accessible.name
+        onClicked: {
+            page.searchField.clear()
+            page.searchField.textEdited()
+            page.searchField.forceActiveFocus(Qt.MouseFocusReason)
+        }
+    }
+    Binding {
+        target: page.searchField
+        property: "rightPadding"
+        when: clearSearch.visible
+        value: clearSearch.width + 4
+    }
+
+    component ShortcutTip: ToolTip {
+        id: tip
+        required property Item control
+        parent: control
+        visible: control !== null && control.visible && control.enabled && !!control.hovered
+        delay: 500
+        background: Rectangle {
+            radius: 4
+            color: tip.palette.toolTipBase
+            border.color: Theme.line
+        }
+    }
+    ShortcutTip {
+        control: page.pauseButton
+        text: "暂停或继续绘图（Space）"
+    }
+    ShortcutTip {
+        control: page.searchField
+        text: "搜索信号（Ctrl+F）"
+    }
+
     Panel {
         anchors.fill: parent
         visible: !Backend.online
@@ -65,6 +175,7 @@ Item {
             }
         }
         TraceView {
+            id: plot
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumWidth: page.singlePane ? 0 : 380
