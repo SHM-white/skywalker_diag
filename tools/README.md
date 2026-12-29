@@ -67,6 +67,22 @@ An unbounded wait appears as `null` in `wcrt_ms`. Omit `--json` for text.
 Exit status is 0 when load is within budget and all deadlines are met, or 1
 for excess load, missed deadlines or invalid schedule data.
 
+## IMU drift audit
+
+`tools/imu_drift_audit.py` reports stationary noise statistics, a least-squares
+drift fit and overlapping Allan deviation for one uniformly sampled IMU channel.
+The CSV defaults to `time_s,value`. Use increasing timestamps in seconds or
+supply `--rate-hz` when the time column is absent.
+
+```sh
+python3 tools/imu_drift_audit.py --csv imu.csv --time-col time_s --value-col gyro_z --max-drift 0.01 --max-rms 0.1 --json
+python3 -m unittest discover -s tools -p 'test_imu_drift_audit.py'
+```
+
+`--max-drift` limits the absolute slope in channel units per second.
+`--max-rms` limits raw RMS including bias. Both limits are optional.
+Exit status is 0 on pass or 1 for an exceeded limit or invalid CSV.
+
 ## Tests
 
 ```sh
