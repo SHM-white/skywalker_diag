@@ -188,7 +188,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", nargs="+", type=Path)
     parser.add_argument("--baseline", type=Path)
-    parser.add_argument("--md-out", type=Path)
+    parser.add_argument("--md-out", type=Path, metavar="PATH",
+                        help="Also save the Markdown report to PATH")
     parser.add_argument("--json-out", type=Path)
     parser.add_argument("--csv-out", type=Path)
     parser.add_argument("--min-score", type=int, default=0)
@@ -221,6 +222,7 @@ def main(argv=None):
             comparison = compare_against_baseline(items, baseline)
         markdown = format_markdown(items, comparison)
         if args.md_out:
+            args.md_out.parent.mkdir(parents=True, exist_ok=True)
             args.md_out.write_text(markdown, encoding="utf-8")
         if args.json_out:
             args.json_out.write_text(format_json(items, comparison), encoding="utf-8")

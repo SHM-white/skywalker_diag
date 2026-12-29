@@ -34,6 +34,7 @@ over warnings. Strict mode preserves the reported status.
   Run its bundled fixtures with `python3 tools/sirin_audit.py --self-test`.
 - `sl2_inspect.py` checks recording metadata and lists files and sizes.
   Run `python3 tools/sl2_inspect.py recordings/ --json`.
+  Add `--md-out <PATH>` to save Markdown while keeping JSON on stdout.
 - `batch_quality_report.py` runs the offline analyzer on each recording.
   Use `python3 tools/batch_quality_report.py recordings/ --json-out batch.json`.
   The default analyzer is `build-linux/skywalker_diag`. Override it with
@@ -41,6 +42,7 @@ over warnings. Strict mode preserves the reported status.
 - `telemetry_anomaly_report.py` scores saved reports and highlights anomalies.
   Run `python3 tools/telemetry_anomaly_report.py batch.json --baseline previous.json`
   or omit the baseline for a single batch.
+  Add `--md-out <PATH>` to save a copy of the Markdown report printed to stdout.
 
 ## CAN bus budget
 

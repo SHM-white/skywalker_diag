@@ -141,24 +141,36 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="+", type=Path)
     parser.add_argument("--json", action="store_true", help="Print JSON instead of Markdown")
-    parser.add_argument("--md-out", type=Path)
+    parser.add_argument("--md-out", type=Path, metavar="PATH",
+                        help="Also save the Markdown report to PATH")
     parser.add_argument("--json-out", type=Path)
     parser.add_argument("--strict", action="store_true", help="Fail on warnings too")
     args = parser.parse_args(argv)
 
     try:
         directories = discover_recordings(args.paths)
-        outputs = [(p.resolve(), fmt) for p, fmt in
-                   ((args.md_out, format_markdown), (args.json_out, format_json)) if p]
-        if len({path for path, _ in outputs}) != len(outputs):
+        try:
+            md_path = args.md_out.resolve() if args.md_out else None
+        except OSError as exc:
+            parser.error(f"--md-out: {exc}")
+        json_path = args.json_out.resolve() if args.json_out else None
+        if md_path and md_path == json_path:
             raise ValueError("Choose separate Markdown and JSON report paths.")
-        for path, _ in outputs:
-            if any(path.is_relative_to(d.resolve()) for d in directories):
+        for path in (md_path, json_path):
+            if path and any(path.is_relative_to(d.resolve()) for d in directories):
                 raise ValueError(f"Report must be outside recording directories ({path})")
         records = [inspect_recording(d) for d in directories]
-        for path, formatter in outputs:
-            path.write_text(formatter(records), encoding="utf-8")
-        print(format_json(records) if args.json else format_markdown(records), end="")
+        if md_path or not args.json:
+            markdown = format_markdown(records)
+        if md_path:
+            try:
+                md_path.parent.mkdir(parents=True, exist_ok=True)
+                md_path.write_text(markdown, encoding="utf-8")
+            except OSError as exc:
+                parser.error(f"--md-out: {exc}")
+        if json_path:
+            json_path.write_text(format_json(records), encoding="utf-8")
+        print(format_json(records) if args.json else markdown, end="")
     except (OSError, ValueError) as exc:
         print(f"sl2_inspect: {exc}", file=sys.stderr)
         return 1
