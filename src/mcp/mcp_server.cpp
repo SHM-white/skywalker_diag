@@ -1,5 +1,6 @@
 #include "mcp_server.h"
 
+#include "model/quality_report.h"
 #include "ui/app_controller.h"
 #include <QDir>
 #include <QFile>
@@ -338,6 +339,8 @@ QJsonArray toolDefinitions()
     add("list_parameters", "Inspect cached typed parameters, limits and pending GUI edits.", true, {{"filter", text}});
     add("read_parameters", "Refresh parameter values from the connected SirinLink device.", true);
     add("list_recordings", "List recording sessions, CSV paths and metadata, newest first.", true);
+    add("get_recording_quality", "Analyze recording quality by SL2_ session name or absolute CSV path. "
+        "Omit name to use the loaded replay or the newest recording.", true, {{"name", text}});
     add("get_journal", "Read up to 60 recent session messages, newest first.", true, {{"limit", number}});
     add("list_presets", "List saved view and subscription presets.", true);
     add("connection_control", "Refresh serial ports, connect to a source or disconnect the GUI.", false,
@@ -652,11 +655,16 @@ QJsonArray parameterList(const ParameterModel *model, const QString &filter = {}
     return parameters;
 }
 
+QFileInfoList recordingSessions(const QString &directory)
+{
+    return QDir(directory).entryInfoList(
+        {"SL2_*"}, QDir::Dirs | QDir::NoSymLinks, QDir::Name | QDir::Reversed);
+}
+
 QJsonObject listRecordings(AppController *c)
 {
     const auto directory = c->view().value("recordDirectory").toString();
-    const auto sessions = QDir(directory).entryInfoList(
-        {"SL2_*"}, QDir::Dirs | QDir::NoSymLinks, QDir::Name | QDir::Reversed);
+    const auto sessions = recordingSessions(directory);
     QJsonArray recordings;
     for (const auto &session : sessions) {
         const QDir dir(session.absoluteFilePath());
@@ -922,7 +930,7 @@ QString connectSource(AppController *c, const QJsonObject &args)
     return {};
 }
 
-QString loadRecording(AppController *c, QString path)
+QString resolveRecordingPath(AppController *c, QString &path)
 {
     if (path.contains(QChar::Null))
         return "Invalid CSV path";
@@ -939,6 +947,15 @@ QString loadRecording(AppController *c, QString path)
     if (!file.isAbsolute() || path.startsWith(':') || !path.endsWith(".csv", Qt::CaseInsensitive)
         || !file.isFile() || !file.isReadable())
         return "Expected an existing absolute CSV path or SL2_ recording name";
+    return {};
+}
+
+QString loadRecording(AppController *c, QString path)
+{
+    const auto error = resolveRecordingPath(c, path);
+    if (!error.isEmpty())
+        return error;
+    const QFileInfo file(path);
     const auto recording = c->recording();
     const auto directory = recording.value("directory").toString();
     if (recording.value("state").toString() != "idle"
@@ -974,6 +991,26 @@ void McpServer::callTool(QTcpSocket *socket, const QJsonObject &params)
     const auto invalid = invalidArgument(definition.value("inputSchema").toObject(), args);
     if (!invalid.isNull())
         return fail("Invalid or missing argument: " + invalid);
+    if (tool == "get_recording_quality") {
+        QString target = args.value("name").toString();
+        if (!args.contains("name")) {
+            const auto replay = c->replay();
+            if (replay.value("ready").toBool())
+                target = replay.value("path", replay.value("csvPath")).toString();
+            if (target.isEmpty()) {
+                const auto sessions = recordingSessions(c->view().value("recordDirectory").toString());
+                if (sessions.isEmpty())
+                    return fail("No replay is loaded and no recordings were found.");
+                target = sessions.first().fileName();
+            }
+        }
+        const auto error = resolveRecordingPath(c, target);
+        if (!error.isEmpty())
+            return fail("Recording not found or inaccessible. " + error);
+        const auto report = recording::analyzeRecording(target);
+        const QJsonObject text{{"type", "text"}, {"text", QString::fromUtf8(compact(report))}};
+        return result(socket, {{"content", QJsonArray{text}}, {"structuredContent", report}, {"isError", false}});
+    }
     if (readOnly && tool != "read_parameters")
         return toolResult(socket, snapshot(tool, args));
 
