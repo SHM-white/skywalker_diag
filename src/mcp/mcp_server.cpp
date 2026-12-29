@@ -355,6 +355,7 @@ QJsonArray toolDefinitions()
     add("get_journal_summary", "Read the retained message count and latest journal entry. "
         "The journal stores no severity, so byLevel is empty.", true);
     add("list_presets", "List saved view and subscription presets.", true);
+    add("get_preset_summary", "Count saved view and subscription presets and list their names.", true);
     add("connection_control", "Refresh serial ports, connect to a source or disconnect the GUI.", false,
         {{"action", choices({"refresh_ports", "connect", "disconnect"})},
          {"source", choices({"mock", "serial", "udp"})}, {"port", text},
@@ -392,6 +393,7 @@ const QMap<QString, QString> Resources{
     {"skywalker://journal/summary", "get_journal_summary"},
     {"skywalker://recordings/summary", "get_recording_summary"},
     {"skywalker://recording/quality", "get_recording_quality"}, {"skywalker://presets", "list_presets"},
+    {"skywalker://presets/summary", "get_preset_summary"},
     {"skywalker://replay", "get_replay_status"}
 };
 
@@ -840,7 +842,14 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
         const int limit = int(std::clamp(args.value("limit").toDouble(30), 1.0, 60.0));
         return {{"total", int(journal.size())}, {"entries", QJsonArray::fromStringList(journal.mid(0, limit))}};
     }
-    return {{"presets", QJsonArray::fromVariantList(c->presets())}};
+    const auto presets = c->presets();
+    if (tool == "get_preset_summary") {
+        QJsonArray names;
+        for (const auto &preset : presets)
+            names.append(preset.toMap().value("name").toString());
+        return {{"count", int(presets.size())}, {"names", names}};
+    }
+    return {{"presets", QJsonArray::fromVariantList(presets)}};
 }
 
 void McpServer::awaitCompletion(QTcpSocket *socket, const QString &tool)
