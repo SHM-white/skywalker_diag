@@ -344,6 +344,8 @@ QJsonArray toolDefinitions()
     add("list_recordings", "List recording sessions, CSV paths and metadata, newest first.", true);
     add("get_recording_quality", "Analyze recording quality by SL2_ session name or absolute CSV path. "
         "Omit name to use the loaded replay or the newest recording.", true, {{"name", text}});
+    add("get_replay_status", "Read whether a replay is loaded, its file path, playing or paused state, "
+        "position, duration and speed.", true);
     add("get_journal", "Read up to 60 recent session messages, newest first.", true, {{"limit", number}});
     add("list_presets", "List saved view and subscription presets.", true);
     add("connection_control", "Refresh serial ports, connect to a source or disconnect the GUI.", false,
@@ -715,6 +717,15 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
         if (!error.isEmpty())
             return {{"ok", false}, {"message", error}};
         return recording::analyzeRecording(target);
+    }
+    if (tool == "get_replay_status") {
+        auto replay = QJsonObject::fromVariantMap(c->replay());
+        const bool loaded = replay.value("ready").toBool();
+        replay.insert("loaded", loaded);
+        replay.insert("paused", loaded && !replay.value("playing").toBool());
+        if (loaded && !replay.contains("path"))
+            replay.insert("path", replay.value("csvPath"));
+        return replay;
     }
     if (tool == "get_status" || tool == "get_qos_summary") {
         auto status = connectionStatus(c);

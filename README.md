@@ -232,13 +232,16 @@ mkdir -p dist
 | 主窗口 | `Ctrl+S` / `Ctrl+O`（macOS 上为 `⌘S` / `⌘O`） | 保存 / 打开视图，沿用系统标准键（`StandardKey.Save` / `StandardKey.Open`） |
 | 整车总览（设备连接） | `F5` | 刷新串口列表（刷新按钮可见且可用时） |
 | 整车总览（3D 模型） | `R` | 重置视角 |
+| 底盘（`ChassisPage`） | 「复制状态 CSV」 | 将当前底盘状态复制为 CSV |
 | 实时变量 | `Space` | 暂停或恢复曲线显示 |
 | 实时变量 | `R` | 重置绘图时间窗口，也可点击「重置视图」。输入文本时快捷键无效 |
 | 实时变量 | `Ctrl+F` | 展开变量目录并将焦点移到搜索框 |
 | 实时变量 | 工具栏「复制快照」 | 将当前绘图通道的名称和最新值复制为 CSV |
 | 设备参数 | `Ctrl+F` | 聚焦参数搜索框并选中全部搜索文字 |
 | 设备参数 | 工具栏「复制 JSON」 | 将全部参数（包括未写入的修改）复制为格式化 JSON |
+| 设备参数（`ParamsPage`） | 「复制差异 JSON」 | 仅将未写入的参数修改复制为 JSON |
 | 数据录制 | `Ctrl+Shift+R` | 开始或停止录制。编辑文本或选择目录时无效 |
+| 数据录制（`RecordPage`） | 「打开目录」 | 在文件管理器中打开录制目录 |
 | 历史回放 | `Space` | 播放或暂停 |
 | 历史回放 | `Left` / `Right` | 后退 / 前进 5 秒 |
 | 历史回放 | `Home` / `End` | 跳到回放开头 / 结尾 |
@@ -268,11 +271,14 @@ mkdir -p dist
 
 | 类别 | 名称 |
 | --- | --- |
-| 只读工具 | `get_status`、`get_qos_summary`、`get_motor_status`、`list_channels`、`get_channel_samples`、`list_parameters`、`read_parameters`、`list_recordings`、`get_recording_quality`、`get_journal`、`list_presets` |
+| 只读工具 | `get_status`、`get_qos_summary`、`get_motor_status`、`list_channels`、`get_channel_samples`、`get_channel_stats`、`list_parameters`、`read_parameters`、`list_recordings`、`get_recording_quality`、`get_replay_status`、`get_journal`、`list_presets` |
 | 控制与写参工具 | `connection_control`、`set_subscriptions`、`write_parameters`、`recording_control`、`replay_control`、`diagnostics_control` |
-| JSON 资源 | `skywalker://status`、`skywalker://qos`、`skywalker://motors`、`skywalker://channels`、`skywalker://parameters`、`skywalker://recording/quality`、`skywalker://journal` |
+| JSON 资源 | `skywalker://status`、`skywalker://qos`、`skywalker://motors`、`skywalker://channels`、`skywalker://parameters`、`skywalker://recording/quality`、`skywalker://journal`、`skywalker://presets` |
 
 - 调用 `get_qos_summary` 或读取 `skywalker://qos` 可查看当前连接的通信质量摘要。
+- 读取 `skywalker://presets` 或调用 `list_presets` 可查看已保存的视图和订阅预设。
+- `get_channel_stats` 返回实时或回放通道的有效样本数、最小值、最大值、均值和最新值。统计窗口默认为 5 秒，可用 `channel` 指定单个通道。
+- `get_replay_status` 无需参数，返回回放是否已加载、文件路径（如有）、播放或暂停状态、当前位置、总时长和倍速。
 - 调用 `get_recording_quality` 时，可用 `name` 指定 `SL2_` 开头的录制会话名或 CSV 文件的绝对路径。省略 `name` 或读取 `skywalker://recording/quality` 时，优先分析当前加载的回放，未加载时分析最新录制。没有可用录制时会返回提示。
 - 在回放页（`ReplayPage`）点击「质量报告」可打开报告弹窗。点击「复制摘要」将提示信息和报告摘要一起复制到剪贴板，按钮会短暂显示「已复制」。
 
