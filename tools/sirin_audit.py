@@ -175,13 +175,7 @@ def parity(args):
         return "\n".join((root.expanduser() / path).read_text(encoding="utf-8") for path in paths)
 
     report = compare_protocol(read(args.host_root, HOST_FILES), read(args.firmware_root, FIRMWARE_FILES))
-    if args.json:
-        print(json.dumps(report, indent=2))
-    else:
-        print("| Host symbol | Host | Firmware symbol | Firmware | Result |")
-        print("|---|---:|---|---:|---|")
-        for check in report["checks"]:
-            print("| {host_symbol} | {host} | {firmware_symbol} | {firmware} | {status} |".format(**check))
+    print_report(args, report, print_parity)
     return 0 if report["ok"] else 1
 
 
@@ -347,34 +341,57 @@ def delta(current, previous):
     return changes
 
 
-def print_counts(name, counts, signed=False):
+def print_report(args, report, render):
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        render(report)
+    if args.md_out:
+        try:
+            args.md_out.parent.mkdir(parents=True, exist_ok=True)
+            with args.md_out.open("w", encoding="utf-8") as output:
+                render(report, file=output)
+        except OSError as exc:
+            raise argparse.ArgumentError(None, f"--md-out: {exc}") from exc
+
+
+def print_parity(report, *, file=None):
+    print("| Host symbol | Host | Firmware symbol | Firmware | Result |", file=file)
+    print("|---|---:|---|---:|---|", file=file)
+    for check in report["checks"]:
+        print("| {host_symbol} | {host} | {firmware_symbol} | {firmware} | {status} |".format(**check),
+              file=file)
+
+
+def print_counts(name, counts, signed=False, *, file=None):
     fmt = "+d" if signed else "d"
-    print(f"| {name} | {counts['flash']:{fmt}} | {counts['ram']:{fmt}} |")
+    print(f"| {name} | {counts['flash']:{fmt}} | {counts['ram']:{fmt}} |", file=file)
     for group, row in sorted(counts["subsystems"].items()):
-        print(f"| {group} | {row['flash']:{fmt}} | {row['ram']:{fmt}} |")
+        print(f"| {group} | {row['flash']:{fmt}} | {row['ram']:{fmt}} |", file=file)
 
 
-def print_footprint(report):
+def print_footprint(report, *, file=None):
     for name, target in report["targets"].items():
-        print(f"## {name}\n")
-        print("| Subsystem | Flash (B) | RAM (B) |\n|---|---:|---:|")
-        print_counts("Total", target)
-        print("\n| Region | Used (B) | Capacity (B) | Used (%) |\n|---|---:|---:|---:|")
+        print(f"## {name}\n", file=file)
+        print("| Subsystem | Flash (B) | RAM (B) |\n|---|---:|---:|", file=file)
+        print_counts("Total", target, file=file)
+        print("\n| Region | Used (B) | Capacity (B) | Used (%) |\n|---|---:|---:|---:|", file=file)
         for region, row in target["regions"].items():
-            print(f"| {region} | {row['used']} | {row['capacity']} | {row['percent']:.2f} |")
+            print(f"| {region} | {row['used']} | {row['capacity']} | {row['percent']:.2f} |", file=file)
         for kind, objects in target["top"].items():
             if objects:
-                print(f"\n| Top {kind.upper()} objects | Bytes |\n|---|---:|")
+                print(f"\n| Top {kind.upper()} objects | Bytes |\n|---|---:|", file=file)
                 for obj in objects:
-                    print(f"| {obj['object']} | {obj['bytes']} |")
-        print()
+                    print(f"| {obj['object']} | {obj['bytes']} |", file=file)
+        print(file=file)
     for name, change in report.get("diff", {}).items():
-        print(f"## {name} delta ({change['state']})\n")
-        print("| Subsystem | Flash delta (B) | RAM delta (B) |\n|---|---:|---:|")
-        print_counts("Total", change, signed=True)
-        print()
+        print(f"## {name} delta ({change['state']})\n", file=file)
+        print("| Subsystem | Flash delta (B) | RAM delta (B) |\n|---|---:|---:|", file=file)
+        print_counts("Total", change, signed=True, file=file)
+        print(file=file)
     for failure in report.get("budget_exceeded", []):
-        print("Budget exceeded for {target} {memory} ({delta:+d} B, limit {limit:+d} B)".format(**failure))
+        print("Budget exceeded for {target} {memory} ({delta:+d} B, limit {limit:+d} B)".format(**failure),
+              file=file)
 
 
 def footprint(args):
@@ -420,10 +437,7 @@ def footprint(args):
         if any(output.resolve() == path.resolve() for path in paths.values()):
             raise ValueError("baseline would overwrite an input map")
         output.write_text(json.dumps({"targets": targets}, indent=2) + "\n", encoding="utf-8")
-    if args.json:
-        print(json.dumps(report, indent=2))
-    else:
-        print_footprint(report)
+    print_report(args, report, print_footprint)
     return int(bool(failures))
 
 
@@ -453,14 +467,15 @@ def main(argv=None):
     protocol = commands.add_parser("parity", help="compare host and firmware wire values")
     protocol.add_argument("--host-root", type=Path, default=Path(__file__).resolve().parents[1])
     protocol.add_argument("--firmware-root", type=Path, default=Path("~/skywalker_ws/skywalker_code"))
-    protocol.add_argument("--json", action="store_true")
     size = commands.add_parser("footprint", help="summarize allocated input sections by address")
     inputs = size.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--map", type=Path)
     inputs.add_argument("--build-dir", type=Path)
     inputs.add_argument("--all-builds", type=Path)
     size.add_argument("--top", type=int, default=15, help="objects per memory type (default 15)")
-    size.add_argument("--json", action="store_true")
+    for command in (protocol, size):
+        command.add_argument("--json", action="store_true")
+        command.add_argument("--md-out", type=Path, metavar="PATH", help="also save the Markdown report")
     size.add_argument("--write-baseline", type=Path)
     size.add_argument("--diff", type=Path, help="compare target names against a JSON snapshot")
     size.add_argument("--max-flash-delta", type=int, help="maximum Flash growth in bytes per target")
@@ -477,6 +492,8 @@ def main(argv=None):
             size.error("delta limits require --diff")
     try:
         return parity(args) if args.command == "parity" else footprint(args)
+    except argparse.ArgumentError as exc:
+        parser.error(str(exc))
     except (OSError, ValueError) as exc:
         if args.json:
             print(json.dumps({"error": str(exc)}))

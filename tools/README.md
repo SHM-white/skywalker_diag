@@ -31,12 +31,15 @@ over warnings. Strict mode preserves the reported status.
 ## Individual tools
 
 - `sirin_audit.py` checks protocol parity and summarizes linker map footprints.
+  Add `--md-out <PATH>` to `parity` or `footprint` to save a Markdown report
+  while keeping text or `--json` output on stdout.
   Run its bundled fixtures with `python3 tools/sirin_audit.py --self-test`.
 - `sl2_inspect.py` checks recording metadata and lists files and sizes.
   Run `python3 tools/sl2_inspect.py recordings/ --json`.
   Add `--md-out <PATH>` to save Markdown while keeping JSON on stdout.
 - `batch_quality_report.py` runs the offline analyzer on each recording.
   Use `python3 tools/batch_quality_report.py recordings/ --json-out batch.json`.
+  Add `--md-out <PATH>` to save the printed Markdown report, including for `--diff`.
   The default analyzer is `build-linux/skywalker_diag`. Override it with
   `--analyzer PATH` or compare saved batches with `--diff before.json after.json`.
 - `telemetry_anomaly_report.py` scores saved reports and highlights anomalies.

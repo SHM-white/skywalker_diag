@@ -226,7 +226,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recordings_root", nargs="?", type=Path)
     parser.add_argument("--analyzer", type=Path, default=DEFAULT_ANALYZER)
-    parser.add_argument("--md-out", type=Path)
+    parser.add_argument("--md-out", type=Path, metavar="PATH", help="also save the Markdown report")
     parser.add_argument("--json-out", type=Path)
     parser.add_argument("--max-gap-pct", type=float, default=1.0)
     parser.add_argument("--max-p99-mult", type=float, default=2.5)
@@ -262,6 +262,7 @@ def main():
 
         print(markdown, end="")
         if args.md_out:
+            args.md_out.parent.mkdir(parents=True, exist_ok=True)
             args.md_out.write_text(markdown, encoding="utf-8")
         if args.json_out:
             args.json_out.write_text(
