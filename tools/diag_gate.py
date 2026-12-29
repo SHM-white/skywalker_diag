@@ -128,6 +128,26 @@ def format_markdown(result):
     return "\n".join(lines) + "\n"
 
 
+def format_markdown_summary(result):
+    lines = [
+        "| Check | Status | Items | Errors | Warnings |",
+        "| --- | --- | ---: | ---: | ---: |",
+    ]
+    total = 0
+    for name, section in result["sections"].items():
+        count = len(section["items"])
+        total += count
+        lines.append(
+            f"| {name.replace('_', ' ').capitalize()} | {section['status']} | {count} | "
+            f"{section['error_count']} | {section['warning_count']} |"
+        )
+    lines.append(
+        f"| **Overall** | **{result['status']}** | {total} | "
+        f"{result['error_count']} | {result['warning_count']} |"
+    )
+    return "\n".join(lines) + "\n"
+
+
 def write_outputs(args, directories, inputs, markdown, encoded):
     outputs = [(path.resolve(), content) for path, content in
                ((args.md_out, markdown), (args.json_out, encoded)) if path]
@@ -151,7 +171,9 @@ def main(argv=None):
     parser.add_argument("--quality-reports", type=Path, nargs="+", default=[], metavar="PATH")
     parser.add_argument("--min-score", type=int, default=0)
     parser.add_argument("--strict", action="store_true", help="Exit 1 on warnings too")
-    parser.add_argument("--json", action="store_true", help="Print JSON instead of Markdown")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="Print JSON instead of Markdown")
+    output.add_argument("--markdown", action="store_true", help="Print a Markdown summary table")
     parser.add_argument("--md-out", type=Path)
     parser.add_argument("--json-out", type=Path)
     args = parser.parse_args(argv)
@@ -168,7 +190,10 @@ def main(argv=None):
     except (OSError, ValueError) as exc:
         print(f"diag_gate: {exc}", file=sys.stderr)
         return 1
-    print(encoded if args.json else markdown, end="")
+    if args.markdown:
+        print(format_markdown_summary(result), end="")
+    else:
+        print(encoded if args.json else markdown, end="")
     return int(result["status"] == "FAIL" or (args.strict and result["status"] == "WARN"))
 
 
