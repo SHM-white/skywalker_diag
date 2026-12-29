@@ -271,9 +271,9 @@ mkdir -p dist
 
 | 类别 | 名称 |
 | --- | --- |
-| 只读工具 | `get_status`、`get_qos_summary`、`get_motor_status`、`list_channels`、`get_channel_samples`、`get_channel_stats`、`list_parameters`、`read_parameters`、`list_recordings`、`get_recording_quality`、`get_replay_status`、`get_journal`、`list_presets` |
+| 只读工具 | `get_status`、`get_qos_summary`、`get_motor_status`、`get_motor_summary`、`list_channels`、`get_channel_samples`、`get_channel_stats`、`list_parameters`、`read_parameters`、`list_recordings`、`get_recording_quality`、`get_replay_status`、`get_journal`、`list_presets` |
 | 控制与写参工具 | `connection_control`、`set_subscriptions`、`write_parameters`、`recording_control`、`replay_control`、`diagnostics_control` |
-| JSON 资源 | `skywalker://status`、`skywalker://qos`、`skywalker://motors`、`skywalker://channels`、`skywalker://parameters`、`skywalker://recording/quality`、`skywalker://replay`、`skywalker://journal`、`skywalker://presets` |
+| JSON 资源 | `skywalker://status`、`skywalker://qos`、`skywalker://motors`、`skywalker://motors/summary`、`skywalker://channels`、`skywalker://parameters`、`skywalker://recording/quality`、`skywalker://replay`、`skywalker://journal`、`skywalker://presets` |
 
 - 调用 `get_qos_summary` 或读取 `skywalker://qos` 可查看当前连接的通信质量摘要。
 - 读取 `skywalker://presets` 或调用 `list_presets` 可查看已保存的视图和订阅预设。

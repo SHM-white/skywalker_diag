@@ -330,6 +330,7 @@ QJsonArray toolDefinitions()
     add("get_status", "Inspect the shared connection, device, statistics, recording, replay and MCP settings.", true);
     add("get_qos_summary", "Read live connection quality, packet and frame rates, drops, and CRC and COBS error counts.", true);
     add("get_motor_status", "Read all 14 motor feedback states. Missing or stale data is unknown.", true);
+    add("get_motor_summary", "Aggregate online, offline, and unknown motor counts and list non-online motor names.", true);
     add("list_channels", "List live or replay channels and their latest samples. Filter by name or unit.", true,
         {{"target", target}, {"filter", text}, {"activeOnly", flag}});
     add("get_channel_samples", "Window statistics and [seconds, value] samples. Defaults to 16 active channels, "
@@ -377,6 +378,7 @@ QJsonArray toolDefinitions()
 const QJsonArray Tools = toolDefinitions();
 const QMap<QString, QString> Resources{
     {"skywalker://status", "get_status"}, {"skywalker://motors", "get_motor_status"},
+    {"skywalker://motors/summary", "get_motor_summary"},
     {"skywalker://channels", "list_channels"}, {"skywalker://parameters", "list_parameters"},
     {"skywalker://journal", "get_journal"}, {"skywalker://qos", "get_qos_summary"},
     {"skywalker://recording/quality", "get_recording_quality"}, {"skywalker://presets", "list_presets"},
@@ -745,6 +747,26 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
     }
     if (tool == "get_motor_status")
         return motorStatus(c);
+    if (tool == "get_motor_summary") {
+        const auto status = motorStatus(c);
+        const auto motors = status.value("motors").toArray();
+        int online = 0;
+        QJsonArray offlineNames, unknownNames;
+        for (const auto &value : motors) {
+            const auto motor = value.toObject();
+            const auto state = motor.value("state").toString();
+            if (state == "online")
+                ++online;
+            else if (state == "invalid")
+                offlineNames.append(motor.value("name"));
+            else
+                unknownNames.append(motor.value("name"));
+        }
+        return {{"connected", status.value("online")}, {"total", motors.size()}, {"online", online},
+                {"offline", offlineNames.size()}, {"unknown", unknownNames.size()},
+                {"offlineNames", offlineNames}, {"unknownNames", unknownNames},
+                {"allOnline", !motors.isEmpty() && online == motors.size()}};
+    }
     if (tool == "list_channels" || tool == "get_channel_samples" || tool == "get_channel_stats") {
         const auto target = args.value("target").toString("live");
         const auto *catalog = target == "replay" ? c->replayCatalog() : c->catalog();
