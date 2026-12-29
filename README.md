@@ -271,14 +271,15 @@ mkdir -p dist
 
 | 类别 | 名称 |
 | --- | --- |
-| 只读工具 | `get_status`、`get_qos_summary`、`get_motor_status`、`get_motor_summary`、`list_channels`、`get_channel_samples`、`get_channel_stats`、`list_parameters`、`read_parameters`、`list_recordings`、`get_recording_quality`、`get_replay_status`、`get_journal`、`list_presets` |
+| 只读工具 | `get_status`、`get_qos_summary`、`get_motor_status`、`get_motor_summary`、`list_channels`、`get_channel_samples`、`get_channel_stats`、`list_parameters`、`read_parameters`、`list_recordings`、`get_recording_summary`、`get_recording_quality`、`get_replay_status`、`get_journal`、`list_presets` |
 | 控制与写参工具 | `connection_control`、`set_subscriptions`、`write_parameters`、`recording_control`、`replay_control`、`diagnostics_control` |
-| JSON 资源 | `skywalker://status`、`skywalker://qos`、`skywalker://motors`、`skywalker://motors/summary`、`skywalker://channels`、`skywalker://parameters`、`skywalker://recording/quality`、`skywalker://replay`、`skywalker://journal`、`skywalker://presets` |
+| JSON 资源 | `skywalker://status`、`skywalker://qos`、`skywalker://motors`、`skywalker://motors/summary`、`skywalker://channels`、`skywalker://parameters`、`skywalker://recordings/summary`、`skywalker://recording/quality`、`skywalker://replay`、`skywalker://journal`、`skywalker://presets` |
 
 - 调用 `get_qos_summary` 或读取 `skywalker://qos` 可查看当前连接的通信质量摘要。
 - 读取 `skywalker://presets` 或调用 `list_presets` 可查看已保存的视图和订阅预设。
 - `get_channel_stats` 返回实时或回放通道的有效样本数、最小值、最大值、均值和最新值。统计窗口默认为 5 秒，可用 `channel` 指定单个通道。
 - `get_replay_status` 无需参数，返回回放是否已加载、文件路径（如有）、播放或暂停状态、当前位置、总时长和倍速。
+- 调用 `get_recording_summary` 或读取 `skywalker://recordings/summary` 可查看当前录制状态（`recordingState`）、录制会话总数（`totalRecordings`）和最新录制会话（`newest`，含元数据）。没有录制会话时，`newest` 为 `null`。
 - 调用 `get_recording_quality` 时，可用 `name` 指定 `SL2_` 开头的录制会话名或 CSV 文件的绝对路径。省略 `name` 或读取 `skywalker://recording/quality` 时，优先分析当前加载的回放，未加载时分析最新录制。没有可用录制时会返回提示。
 - 在回放页（`ReplayPage`）点击「质量报告」可打开报告弹窗。点击「复制摘要」将提示信息和报告摘要一起复制到剪贴板，按钮会短暂显示「已复制」。
 

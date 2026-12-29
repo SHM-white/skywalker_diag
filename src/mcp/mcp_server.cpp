@@ -343,6 +343,7 @@ QJsonArray toolDefinitions()
     add("list_parameters", "Inspect cached typed parameters, limits and pending GUI edits.", true, {{"filter", text}});
     add("read_parameters", "Refresh parameter values from the connected SirinLink device.", true);
     add("list_recordings", "List recording sessions, CSV paths and metadata, newest first.", true);
+    add("get_recording_summary", "Get the recording state, total session count and newest recording with metadata.", true);
     add("get_recording_quality", "Analyze recording quality by SL2_ session name or absolute CSV path. "
         "Omit name to use the loaded replay or the newest recording.", true, {{"name", text}});
     add("get_replay_status", "Read whether a replay is loaded, its file path, playing or paused state, "
@@ -381,6 +382,7 @@ const QMap<QString, QString> Resources{
     {"skywalker://motors/summary", "get_motor_summary"},
     {"skywalker://channels", "list_channels"}, {"skywalker://parameters", "list_parameters"},
     {"skywalker://journal", "get_journal"}, {"skywalker://qos", "get_qos_summary"},
+    {"skywalker://recordings/summary", "get_recording_summary"},
     {"skywalker://recording/quality", "get_recording_quality"}, {"skywalker://presets", "list_presets"},
     {"skywalker://replay", "get_replay_status"}
 };
@@ -784,6 +786,13 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
     }
     if (tool == "list_recordings")
         return listRecordings(c);
+    if (tool == "get_recording_summary") {
+        const auto listing = listRecordings(c);
+        const auto recordings = listing.value("recordings").toArray();
+        return {{"recordingState", listing.value("recording").toObject().value("state").toString()},
+                {"totalRecordings", recordings.size()},
+                {"newest", recordings.isEmpty() ? QJsonValue(QJsonValue::Null) : recordings.first()}};
+    }
     if (tool == "get_journal") {
         const auto journal = c->journal();
         const int limit = int(std::clamp(args.value("limit").toDouble(30), 1.0, 60.0));
