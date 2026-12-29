@@ -56,6 +56,34 @@ Item {
     function stateLabel(state) {
         return state === 1 ? "在线" : state === 2 ? "无有效反馈" : "未知"
     }
+    readonly property var visibleMotorIndices: {
+        const indices = []
+        for (let i = 0; i < motorMeta.length; ++i) {
+            const marker = i < motorMarkers.count ? motorMarkers.itemAt(i) : null
+            if ((marker && marker.visible) || i === activeMotor)
+                indices.push(i)
+        }
+        return indices
+    }
+    TextEdit {
+        id: csvClipboard
+        visible: false
+        textFormat: TextEdit.PlainText
+    }
+    Timer { id: csvFeedback; interval: 1600 }
+
+    function copyMotorStatus() {
+        const rows = ["电机,通道,状态"]
+        for (const i of visibleMotorIndices) {
+            const motor = motorMeta[i]
+            rows.push([motor.fullName, motor.channel, stateLabel(statuses[i])].join(","))
+        }
+        csvClipboard.text = rows.join("\r\n")
+        csvClipboard.selectAll()
+        csvClipboard.copy()
+        csvClipboard.clear()
+        csvFeedback.restart()
+    }
     function refreshStatus() {
         let next = Backend.chassisStatus()
         for (let i = 0; i < next.length; ++i) {
@@ -144,10 +172,27 @@ Item {
         id: overview
         anchors.fill: parent
         spacing: 7
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 6
-            Label { text: "整车电机 · 只读"; color: Theme.text; font.weight: Font.DemiBold; font.pixelSize: 15; Layout.fillWidth: true; elide: Text.ElideRight }
+            columns: page.width < 480 ? 3 : 5
+            columnSpacing: 6
+            rowSpacing: 6
+            Label {
+                Layout.fillWidth: true
+                Layout.columnSpan: page.width < 480 ? 2 : 1
+                text: "整车电机 · 只读"
+                color: Theme.text
+                font.weight: Font.DemiBold
+                font.pixelSize: 15
+                elide: Text.ElideRight
+            }
+            ActionButton {
+                compact: true
+                text: csvFeedback.running ? "已复制" : "复制状态 CSV"
+                hint: "复制当前可见电机的名称、通道和状态"
+                enabled: page.visibleMotorIndices.length > 0
+                onClicked: page.copyMotorStatus()
+            }
             ActionButton {
                 text: "标注"
                 compact: true
@@ -301,6 +346,7 @@ Item {
                 }
 
                 Repeater {
+                    id: motorMarkers
                     model: page.projectedPoints.length
                     delegate: Item {
                         id: markerHud

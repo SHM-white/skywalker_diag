@@ -22,11 +22,23 @@ Item {
         textFormat: TextEdit.PlainText
     }
     Timer { id: jsonFeedback; interval: 1600 }
+    Timer { id: diffFeedback; interval: 1600 }
 
-    function copyParameters() {
+    function copyParameters(onlyModified) {
         const rows = []
         for (let i = 0; i < parameterRows.items.count; ++i) {
             const row = parameterRows.items.get(i).model
+            if (onlyModified) {
+                if (row.modified) {
+                    rows.push({
+                        keyName: row.keyName,
+                        stableId: row.stableId,
+                        currentText: row.currentText,
+                        inputText: row.inputText
+                    })
+                }
+                continue
+            }
             const entry = {}
             for (const key of Object.keys(row)) {
                 if (key !== "objectName" && key !== "modelData" && key !== "hasModelChildren"
@@ -39,7 +51,10 @@ Item {
         jsonClipboard.selectAll()
         jsonClipboard.copy()
         jsonClipboard.clear()
-        jsonFeedback.restart()
+        if (onlyModified)
+            diffFeedback.restart()
+        else
+            jsonFeedback.restart()
     }
 
     Shortcut {
@@ -166,14 +181,17 @@ Item {
                         onClicked: Backend.writeParameters()
                     }
                 }
-                RowLayout {
+                GridLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: page.compact ? 8 : 17
                     Layout.rightMargin: page.compact ? 8 : 17
                     Layout.bottomMargin: page.compact ? 6 : 12
-                    spacing: 6
+                    columns: page.width < 560 ? 3 : 5
+                    columnSpacing: 6
+                    rowSpacing: 6
                     Field {
                         id: searchField
+                        Layout.columnSpan: searchField.text.length > 0 ? 1 : 2
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         Layout.preferredHeight: 36
@@ -206,7 +224,16 @@ Item {
                         text: jsonFeedback.running ? "已复制" : "复制 JSON"
                         hint: "复制全部参数为 JSON（包括未写入的修改）"
                         enabled: parameterRows.items.count > 0 && !Backend.paramsBusy
-                        onClicked: page.copyParameters()
+                        Layout.columnSpan: page.width < 560 ? 2 : 1
+                        Layout.alignment: Qt.AlignRight
+                        onClicked: page.copyParameters(false)
+                    }
+                    ActionButton {
+                        compact: true
+                        text: diffFeedback.running ? "已复制" : "复制差异 JSON"
+                        hint: "复制已修改参数的当前值和待写入的新值"
+                        enabled: page.params.dirtyCount > 0 && !Backend.paramsBusy
+                        onClicked: page.copyParameters(true)
                     }
                 }
                 Rectangle {
