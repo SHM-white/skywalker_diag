@@ -68,6 +68,13 @@ Flickable {
     readonly property bool stacked: width < 820
     readonly property int pad: stacked ? 12 : small ? 14 : 18
 
+    Shortcut {
+        sequence: "F5"
+        autoRepeat: false
+        enabled: page.visible && refreshButton.visible && refreshButton.enabled
+        onActivated: refreshButton.clicked()
+    }
+
     ColumnLayout {
         id: body
         width: page.width
@@ -198,7 +205,14 @@ Flickable {
                                         Backend.setPort(textAt(i))
                                     }
                                 }
-                                ActionButton { text: "刷新"; compact: true; enabled: !page.busy; onClicked: Backend.refreshPorts() }
+                                ActionButton {
+                                    id: refreshButton
+                                    text: "刷新"
+                                    compact: true
+                                    enabled: !page.busy
+                                    hint: "刷新端口列表（F5）"
+                                    onClicked: Backend.refreshPorts()
+                                }
                             }
                             RowLayout {
                                 Layout.fillWidth: true
