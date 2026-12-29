@@ -4,6 +4,7 @@
 import argparse
 import json
 import math
+from pathlib import Path
 
 
 def simulate_thermal_profile(current_samples_a, dt_s, *, resistance_ohm,
@@ -73,6 +74,15 @@ def duty_cycle_current_profile(peak_a, idle_a, duty_ratio, duration_s, dt_s=0.1)
     return [peak_a if i * active % count < active else idle_a for i in range(count)]
 
 
+def format_markdown(result):
+    lines = ["# Motor Thermal Budget", "", "| Metric | Value |", "| --- | ---: |"]
+    for key, value in result.items():
+        if value is None:
+            value = "Not reached"
+        lines.append(f"| `{key}` | {value} |")
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--peak-a", type=float, required=True)
@@ -86,6 +96,8 @@ def main(argv=None):
     parser.add_argument("--derate", type=float, default=100.0)
     parser.add_argument("--max-temp", type=float, default=125.0)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--md-out", type=Path, metavar="PATH",
+                        help="also write a UTF-8 Markdown report to PATH")
     args = parser.parse_args(argv)
     dt_s = 0.1
     try:
@@ -95,7 +107,10 @@ def main(argv=None):
             samples, dt_s, resistance_ohm=args.resistance,
             thermal_resistance_k_w=args.r_th, thermal_capacitance_j_k=args.c_th,
             ambient_c=args.ambient, derate_c=args.derate, max_c=args.max_temp)
-    except ValueError as exc:
+        if args.md_out is not None:
+            args.md_out.parent.mkdir(parents=True, exist_ok=True)
+            args.md_out.write_text(format_markdown(result), encoding="utf-8")
+    except (ValueError, OSError) as exc:
         parser.error(str(exc))
     if args.json:
         print(json.dumps(result))

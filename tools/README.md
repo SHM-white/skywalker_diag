@@ -92,7 +92,7 @@ evenly across 0.1 s samples, rounding duration and peak count to whole samples.
 thermal resistance in K/W and thermal capacitance in J/K.
 
 ```sh
-python3 tools/motor_thermal_budget.py --peak-a 8 --idle-a 2 --duty 0.35 --duration 60 --resistance 0.5 --r-th 4 --c-th 5 --ambient 25 --derate 100 --max-temp 125 --json
+python3 tools/motor_thermal_budget.py --peak-a 8 --idle-a 2 --duty 0.35 --duration 60 --resistance 0.5 --r-th 4 --c-th 5 --ambient 25 --derate 100 --max-temp 125 --json  # Optionally add --md-out <PATH> to save a Markdown report
 python3 -m unittest discover -s tools -p 'test_motor_thermal_budget.py'
 ```
 
