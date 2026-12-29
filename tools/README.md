@@ -83,6 +83,24 @@ python3 -m unittest discover -s tools -p 'test_imu_drift_audit.py'
 `--max-rms` limits raw RMS including bias. Both limits are optional.
 Exit status is 0 on pass or 1 for an exceeded limit or invalid CSV.
 
+## Motor thermal budget
+
+`tools/motor_thermal_budget.py` estimates winding temperature from ambient
+using an exact first-order thermal step. The CLI distributes peak current
+evenly across 0.1 s samples, rounding duration and peak count to whole samples.
+`--duty` is a fraction from 0 to 1. Supply winding resistance in ohms,
+thermal resistance in K/W and thermal capacitance in J/K.
+
+```sh
+python3 tools/motor_thermal_budget.py --peak-a 8 --idle-a 2 --duty 0.35 --duration 60 --resistance 0.5 --r-th 4 --c-th 5 --ambient 25 --derate 100 --max-temp 125 --json
+python3 -m unittest discover -s tools -p 'test_motor_thermal_budget.py'
+```
+
+The report includes peak, final and RMS-based steady-state temperatures,
+RMS current and first threshold crossings in seconds (`null` if unreached).
+Exit status is 1 if the winding ever reaches the maximum temperature, otherwise
+0 for a valid profile. Omit `--json` for text.
+
 ## Tests
 
 ```sh
