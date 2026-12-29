@@ -18,6 +18,12 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
+    TextEdit {
+        id: qualityClipboard
+        visible: false
+        textFormat: TextEdit.PlainText
+    }
+
     function toggleRecording() {
         if (page.recording)
             Backend.stopRecording()
@@ -321,6 +327,19 @@ Flickable {
                                     ToolTip.show("无法打开录制目录", 2500)
                             }
                         }
+                        ActionButton {
+                            visible: !!page.status.quality
+                            compact: true
+                            text: "复制质量"
+                            Accessible.name: "复制录制质量摘要"
+                            hint: "复制下方的录制质量摘要"
+                            onClicked: {
+                                qualityClipboard.text = qualitySummary.text
+                                qualityClipboard.selectAll()
+                                qualityClipboard.copy()
+                                qualityClipboard.clear()
+                            }
+                        }
                     }
                 }
                 ActionButton {
@@ -330,6 +349,7 @@ Flickable {
                     onClicked: Backend.openLastRecording()
                 }
                 Label {
+                    id: qualitySummary
                     readonly property var quality: page.status.quality
                     visible: !!quality
                     Layout.columnSpan: summary.columns

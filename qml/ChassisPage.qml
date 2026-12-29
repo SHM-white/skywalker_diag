@@ -72,17 +72,37 @@ Item {
     }
     Timer { id: csvFeedback; interval: 1600 }
 
+    function copyText(text) {
+        csvClipboard.text = text
+        csvClipboard.selectAll()
+        csvClipboard.copy()
+        csvClipboard.clear()
+    }
     function copyMotorStatus() {
         const rows = ["电机,通道,状态"]
         for (const i of visibleMotorIndices) {
             const motor = motorMeta[i]
             rows.push([motor.fullName, motor.channel, stateLabel(statuses[i])].join(","))
         }
-        csvClipboard.text = rows.join("\r\n")
-        csvClipboard.selectAll()
-        csvClipboard.copy()
-        csvClipboard.clear()
+        copyText(rows.join("\r\n"))
         csvFeedback.restart()
+    }
+    function copySummary() {
+        let online = 0
+        const offline = []
+        const unknown = []
+        for (let i = 0; i < page.motorMeta.length; ++i) {
+            const state = page.statuses[i]
+            if (state === 1)
+                ++online
+            else if (state === 2)
+                offline.push(page.motorMeta[i].fullName)
+            else
+                unknown.push(page.motorMeta[i].fullName)
+        }
+        copyText("在线 " + online + "/" + page.motorMeta.length
+                 + " · 无反馈 " + offline.length + (offline.length ? " [" + offline.join("、") + "]" : "")
+                 + " · 未知 " + unknown.length + (unknown.length ? " [" + unknown.join("、") + "]" : ""))
     }
     function refreshStatus() {
         let next = Backend.chassisStatus()
@@ -174,12 +194,11 @@ Item {
         spacing: 7
         GridLayout {
             Layout.fillWidth: true
-            columns: page.width < 480 ? 3 : 5
+            columns: page.width < 560 ? 3 : 6
             columnSpacing: 6
             rowSpacing: 6
             Label {
                 Layout.fillWidth: true
-                Layout.columnSpan: page.width < 480 ? 2 : 1
                 text: "整车电机 · 只读"
                 color: Theme.text
                 font.weight: Font.DemiBold
@@ -192,6 +211,13 @@ Item {
                 hint: "复制当前可见电机的名称、通道和状态"
                 enabled: page.visibleMotorIndices.length > 0
                 onClicked: page.copyMotorStatus()
+            }
+            ActionButton {
+                compact: true
+                text: "复制摘要"
+                Accessible.name: "复制整车电机状态摘要"
+                hint: "复制全部电机状态统计及无反馈、未知电机名称"
+                onClicked: page.copySummary()
             }
             ActionButton {
                 text: "标注"
