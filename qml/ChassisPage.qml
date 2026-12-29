@@ -107,6 +107,18 @@ Item {
     onPitchChanged: Qt.callLater(updateProjections)
     onDistanceChanged: Qt.callLater(updateProjections)
 
+    Shortcut {
+        sequence: "R"
+        context: Qt.WindowShortcut
+        autoRepeat: false
+        enabled: {
+            const focusItem = page.Window.activeFocusItem
+            return page.visible && page.enabled && page.canRender
+                   && !(focusItem instanceof TextInput || focusItem instanceof TextEdit)
+        }
+        onActivated: page.resetView()
+    }
+
     Timer { interval: 200; repeat: true; running: page.visible; triggeredOnStart: true; onTriggered: page.refreshStatus() }
     Connections {
         target: Backend
@@ -149,7 +161,12 @@ Item {
                 Accessible.name: "模型精度"
                 onActivated: prefs.quality = currentIndex
             }
-            ActionButton { text: "复位"; compact: true; onClicked: page.resetView() }
+            ActionButton {
+                text: "复位"
+                compact: true
+                hint: "重置视角（R）"
+                onClicked: page.resetView()
+            }
         }
         Rectangle {
             Layout.fillWidth: true
