@@ -37,6 +37,11 @@ ApplicationWindow {
     readonly property color linkColor: Backend.online ? Theme.accent
                                        : Backend.connectedOrTrying ? Theme.amber : Theme.subtle
     readonly property bool capturing: Backend.recording.state !== "idle"
+    readonly property bool hasQosWarning: {
+        const s = Backend.stats
+        return s.rxErrors > 0 || s.txDrops > 0 || s.gaps > 0
+                || s.crc > 0 || s.cobs > 0 || s.invalid > 0
+    }
     property bool restoring: true
 
     function restoreWindow() {
@@ -110,6 +115,11 @@ ApplicationWindow {
     PresetDialog { id: presetDialog }
     Shortcut { sequence: StandardKey.Save; onActivated: saveFile.open() }
     Shortcut { sequence: StandardKey.Open; onActivated: openFile.open() }
+    Shortcut { sequence: "Ctrl+1"; onActivated: Backend.setPage(0) }
+    Shortcut { sequence: "Ctrl+2"; onActivated: Backend.setPage(1) }
+    Shortcut { sequence: "Ctrl+3"; onActivated: Backend.setPage(2) }
+    Shortcut { sequence: "Ctrl+4"; onActivated: Backend.setPage(3) }
+    Shortcut { sequence: "Ctrl+5"; onActivated: Backend.setPage(4) }
 
     Rectangle {
         id: rail
@@ -384,31 +394,51 @@ ApplicationWindow {
             }
         }
         RowLayout {
+            id: qosRow
             visible: !window.compact
             anchors.fill: parent
             anchors.leftMargin: 16
             anchors.rightMargin: 16
             spacing: window.narrow ? 9 : 16
             HoverHandler { id: qosHover }
-            ToolTip.visible: qosHover.hovered && !mcpHover.hovered
+            ToolTip.visible: qosHover.hovered && !mcpHover.hovered && !qosPopup.visible
             ToolTip.delay: 450
-            ToolTip.text: {
+            ToolTip.text: summary + "\n点击“设备 QoS”查看或复制统计快照"
+            readonly property string summary: {
                 const s = Backend.stats
                 const extended = s.hasExtendedQos
-                        ? " · UART完成 " + s.uartTxCompleted + " · 队列丢弃 " + s.txQueueDrops
-                          + " · UART错 " + s.uartTxErrors + " · UART中止 " + s.uartTxAborts
+                        ? "\nUART  完成 " + s.uartTxCompleted + " · 队列丢弃 " + s.txQueueDrops
+                          + " · 错误 " + s.uartTxErrors + " · 中止 " + s.uartTxAborts
                         : ""
-                return "设备端  发送 " + (s.tx || 0) + extended
-                        + "\n主机端  CRC " + (s.crc || 0) + " · COBS " + (s.cobs || 0)
-                        + " · 畸形帧 " + (s.malformed || 0) + " · 坏载荷 " + (s.badPayloads || 0)
-                        + "\n　　　  序号缺口 " + (s.gaps || 0) + " · 重复 " + (s.duplicates || 0)
+                return "设备端  接收 " + (s.rx || 0) + " · 接收错误 " + (s.rxErrors || 0)
+                        + " · 发送 " + (s.tx || 0) + " · 发送丢弃 " + (s.txDrops || 0) + extended
+                        + "\n主机端  序号缺口 " + (s.gaps || 0) + " · CRC " + (s.crc || 0)
+                        + " · COBS " + (s.cobs || 0) + " · 无效帧 " + (s.invalid || 0)
+                        + "\n帧详情  畸形帧 " + (s.malformed || 0) + " · 坏载荷 " + (s.badPayloads || 0)
+                        + " · 重复 " + (s.duplicates || 0)
                         + " · 乱序 " + (s.outOfOrder || 0) + " · 显示丢点 " + (s.displayDrops || 0)
+                        + "\n连接  重试 " + (s.retries || 0) + " · 重连 " + Backend.reconnects
             }
+            onVisibleChanged: if (!visible) qosPopup.close()
             Label {
                 text: "设备 QoS"
                 font.weight: Font.DemiBold
-                color: Theme.muted
+                color: window.hasQosWarning ? Theme.amber : Theme.muted
                 font.pixelSize: 12
+                Layout.fillHeight: true
+                verticalAlignment: Text.AlignVCenter
+                Rectangle {
+                    visible: window.hasQosWarning
+                    anchors.right: parent.left
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: Theme.amber
+                }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: qosPopup.open() }
             }
             Repeater {
                 model: [
@@ -459,6 +489,49 @@ ApplicationWindow {
                 HoverHandler { id: mcpHover }
                 ToolTip.visible: mcpHover.hovered
                 ToolTip.text: Backend.mcpUrl
+            }
+        }
+        Popup {
+            id: qosPopup
+            x: 12
+            y: -height - 6
+            padding: 16
+            focus: true
+            onAboutToShow: snapshot.text = qosRow.summary
+            background: Rectangle {
+                color: Theme.panel
+                border.color: Theme.line
+                radius: 8
+            }
+            contentItem: ColumnLayout {
+                spacing: 12
+                Label { text: "设备 QoS 快照"; color: Theme.text; font.weight: Font.DemiBold }
+                TextEdit {
+                    id: snapshot
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    color: Theme.text
+                    font.pixelSize: 13
+                }
+                RowLayout {
+                    ActionButton {
+                        text: "复制快照"
+                        primary: true
+                        onClicked: {
+                            snapshot.selectAll()
+                            snapshot.copy()
+                            snapshot.deselect()
+                            qosPopup.close()
+                            toast.message = "已复制设备 QoS 快照"
+                            toast.failure = false
+                            toastTimer.restart()
+                        }
+                    }
+                    ActionButton { text: "刷新快照"; onClicked: snapshot.text = qosRow.summary }
+                    Item { Layout.fillWidth: true }
+                    ActionButton { text: "关闭"; onClicked: qosPopup.close() }
+                }
             }
         }
     }
