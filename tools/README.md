@@ -72,7 +72,8 @@ for excess load, missed deadlines or invalid schedule data.
 `tools/imu_drift_audit.py` reports stationary noise statistics, a least-squares
 drift fit and overlapping Allan deviation for one uniformly sampled IMU channel.
 The CSV defaults to `time_s,value`. Use increasing timestamps in seconds or
-supply `--rate-hz` when the time column is absent.
+supply `--rate-hz` when the time column is absent. Use `--md-out <PATH>` to
+save the UTF-8 text report while keeping text or `--json` output on stdout.
 
 ```sh
 python3 tools/imu_drift_audit.py --csv imu.csv --time-col time_s --value-col gyro_z --max-drift 0.01 --max-rms 0.1 --json

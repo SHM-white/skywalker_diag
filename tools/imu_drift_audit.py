@@ -8,6 +8,7 @@ import math
 import statistics
 import sys
 from itertools import accumulate
+from pathlib import Path
 
 
 def _series(samples):
@@ -126,6 +127,19 @@ def _load_csv(args):
     return times, values
 
 
+def _format_report(result):
+    lines = [
+        "PASS" if result["passed"] else "WARN " + ", ".join(result["warnings"]),
+        f"{result['samples']} samples at {result['rate_hz']:.8g} Hz",
+    ]
+    for key in ("noise", "drift"):
+        lines.append(" ".join(f"{k}={v:.8g}" for k, v in result[key].items()))
+    lines.append("tau_s sigma_adev")
+    for point in result["allan_deviation"]:
+        lines.append(f"{point['tau_s']:.8g} {point['sigma_adev']:.8g}")
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", required=True)
@@ -135,21 +149,25 @@ def main(argv=None):
     parser.add_argument("--max-drift", type=float, help="maximum absolute slope per second")
     parser.add_argument("--max-rms", type=float, help="maximum RMS including bias")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--md-out", type=Path, metavar="PATH",
+                        help="also save the text report to PATH, even with --json")
     args = parser.parse_args(argv)
     try:
         result = analyze_imu_series(
             *_load_csv(args), max_bias_drift=args.max_drift, max_noise_rms=args.max_rms
         )
+        if args.md_out or not args.json:
+            report = _format_report(result)
+        if args.md_out:
+            try:
+                args.md_out.parent.mkdir(parents=True, exist_ok=True)
+                args.md_out.write_text(report, encoding="utf-8")
+            except OSError as exc:
+                parser.error(f"--md-out: {exc}")
         if args.json:
             print(json.dumps(result, allow_nan=False))
         else:
-            print("PASS" if result["passed"] else "WARN " + ", ".join(result["warnings"]))
-            print(f"{result['samples']} samples at {result['rate_hz']:.8g} Hz")
-            for key in ("noise", "drift"):
-                print(" ".join(f"{k}={v:.8g}" for k, v in result[key].items()))
-            print("tau_s sigma_adev")
-            for point in result["allan_deviation"]:
-                print(f"{point['tau_s']:.8g} {point['sigma_adev']:.8g}")
+            print(report, end="")
     except (OSError, ValueError, csv.Error, OverflowError) as exc:
         print(f"IMU audit failed: {exc}", file=sys.stderr)
         return 1
