@@ -149,6 +149,7 @@ public:
     Q_INVOKABLE void importPresets(const QUrl &file);
 
     Q_INVOKABLE QUrl recordFolder() const;
+    Q_INVOKABLE bool openRecordDirectory(const QString &path = QString());
     Q_INVOKABLE QVariantList localRecordings() const;
     Q_INVOKABLE void chooseRecordFolder(const QUrl &folder);
     Q_INVOKABLE void setRecordMinutes(int minutes);

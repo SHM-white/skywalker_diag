@@ -312,6 +312,15 @@ Flickable {
                                 outputPath.deselect()
                             }
                         }
+                        ActionButton {
+                            visible: !Theme.mobile
+                            text: "打开目录"
+                            Accessible.name: outputPath.text.length > 0 ? "打开本次录制目录" : "打开录制根目录"
+                            onClicked: {
+                                if (!Backend.openRecordDirectory(outputPath.text))
+                                    ToolTip.show("无法打开录制目录", 2500)
+                            }
+                        }
                     }
                 }
                 ActionButton {

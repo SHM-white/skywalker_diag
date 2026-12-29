@@ -4,6 +4,7 @@
 
 #include <QClipboard>
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QDir>
 #include <QFile>
@@ -1281,6 +1282,23 @@ QUrl AppController::recordFolder() const
     if (!directory.exists())
         directory.cdUp();
     return QUrl::fromLocalFile(directory.exists() ? directory.absolutePath() : QDir::homePath());
+}
+
+bool AppController::openRecordDirectory(const QString &path)
+{
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    Q_UNUSED(path);
+    return false;
+#else
+    QString dir = path;
+    if (dir.isEmpty())
+        dir = m_recording.value(QStringLiteral("directory")).toString();
+    if (dir.isEmpty())
+        dir = m_view.recordDirectory;
+    if (dir.isEmpty() || !QFileInfo(dir).isDir())
+        return false;
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(QDir(dir).absolutePath()));
+#endif
 }
 
 QVariantList AppController::localRecordings() const
