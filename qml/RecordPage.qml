@@ -18,6 +18,27 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
+    function toggleRecording() {
+        if (page.recording)
+            Backend.stopRecording()
+        else if (!Backend.online)
+            Backend.setPage(0)
+        else
+            Backend.startRecording(timeLimit.minutes[timeLimit.currentIndex],
+                                   sizeLimit.sizes[sizeLimit.currentIndex])
+    }
+
+    Shortcut {
+        id: recordShortcut
+        sequence: "Ctrl+Shift+R"
+        context: Qt.WindowShortcut
+        autoRepeat: false
+        enabled: page.visible && page.enabled && recordButton.enabled && !folder.visible
+                 && !(page.Window.activeFocusItem instanceof TextInput)
+                 && !(page.Window.activeFocusItem instanceof TextEdit)
+        onActivated: page.toggleRecording()
+    }
+
     Dialogs.FolderDialog {
         id: folder
         title: "选择录制目录"
@@ -95,6 +116,7 @@ Flickable {
                         Layout.preferredWidth: 1
                     }
                     ActionButton {
+                        id: recordButton
                         Layout.columnSpan: page.stacked ? 3 : 1
                         Layout.fillWidth: page.stacked
                         Layout.preferredHeight: 44
@@ -103,15 +125,10 @@ Flickable {
                         danger: !page.idle
                         text: page.idle ? (Backend.readOnlySource ? "UDP 暂不支持" : Backend.online ? "开始录制" : "前往连接") : "停止录制"
                         enabled: page.recording || (page.idle && !Backend.readOnlySource)
-                        onClicked: {
-                            if (page.recording)
-                                Backend.stopRecording()
-                            else if (!Backend.online)
-                                Backend.setPage(0)
-                            else
-                                Backend.startRecording(timeLimit.minutes[timeLimit.currentIndex],
-                                                       sizeLimit.sizes[sizeLimit.currentIndex])
-                        }
+                        ToolTip.visible: enabled && hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: text + " (" + recordShortcut.nativeText + ")"
+                        onClicked: page.toggleRecording()
                     }
                 }
             }
@@ -264,18 +281,37 @@ Flickable {
                     spacing: 7
                     Label {
                         Layout.fillWidth: true
-                        text: page.status.message || (page.idle ? "本次启动后还没有录制" : "当前输出目录")
+                        text: page.status.message || (page.idle && !page.status.directory
+                              ? "本次启动后还没有录制" : "当前输出目录")
                         textFormat: Text.PlainText
                         color: page.status.error ? Theme.red : Theme.muted
                         wrapMode: Text.Wrap
                     }
-                    Field {
+                    RowLayout {
                         Layout.fillWidth: true
-                        text: page.status.directory || "—"
-                        Accessible.name: "本次录制目录"
-                        readOnly: true
-                        font.pixelSize: 12
-                        font.family: Theme.mono
+                        Field {
+                            id: outputPath
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: page.status.directory || ""
+                            placeholderText: "开始录制后将在此显示输出目录"
+                            Accessible.name: "本次录制目录"
+                            readOnly: true
+                            font.pixelSize: 12
+                            font.family: Theme.mono
+                        }
+                        ActionButton {
+                            visible: outputPath.text.length > 0
+                            text: "复制路径"
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: outputPath.text
+                            onClicked: {
+                                outputPath.selectAll()
+                                outputPath.copy()
+                                outputPath.deselect()
+                            }
+                        }
                     }
                 }
                 ActionButton {
