@@ -13,7 +13,7 @@ Item {
     readonly property bool shortView: height < 340
     readonly property bool compact: width < 950
     readonly property bool shortcutsEnabled: page.visible && page.ready && !page.loading
-            && playButton.enabled && !csv.visible && !saved.visible
+            && playButton.enabled && !csv.visible && !saved.visible && !qualityReport.visible
             && !(page.Window.activeFocusItem instanceof TextInput)
             && !(page.Window.activeFocusItem instanceof TextEdit)
 
@@ -99,6 +99,50 @@ Item {
         }
     }
 
+    Popup {
+        id: qualityReport
+        property var result: ({})
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(440, parent.width - 24)
+        height: Math.min(260, parent.height - 32)
+        modal: true
+        focus: true
+        background: Panel {}
+        contentItem: ColumnLayout {
+            RowLayout {
+                Label { text: "质量报告"; color: Theme.text; font.pixelSize: 16 }
+                Item { Layout.fillWidth: true }
+                ActionButton { text: "关闭"; onClicked: qualityReport.close() }
+            }
+            ScrollView {
+                id: reportView
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: availableWidth
+                Column {
+                    width: reportView.availableWidth
+                    spacing: 12
+                    Label {
+                        width: parent.width
+                        text: qualityReport.result.message || ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: qualityReport.result.ok ? Theme.accent : Theme.amber
+                    }
+                    Label {
+                        width: parent.width
+                        text: qualityReport.result.summary || ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Theme.text
+                    }
+                }
+            }
+        }
+    }
+
     function chooseCsv() {
         if (!Theme.mobile)
             csv.currentFolder = Backend.recordFolder()
@@ -111,12 +155,14 @@ Item {
         Panel {
             visible: !page.shortView || !page.ready
             Layout.fillWidth: true
-            Layout.preferredHeight: page.compact ? 54 : 63
-            RowLayout {
+            Layout.preferredHeight: toolbar.columns === 2 ? 98 : page.compact ? 54 : 63
+            GridLayout {
+                id: toolbar
+                columns: page.width < 420 ? 2 : 5
                 anchors.fill: parent
                 anchors.leftMargin: 14
                 anchors.rightMargin: 14
-                spacing: 9
+                columnSpacing: 9
                 ActionButton {
                     text: "打开 CSV"
                     primary: !page.ready
@@ -128,6 +174,18 @@ Item {
                     text: Theme.mobile ? "本机录制" : "最近录制"
                     enabled: !page.loading
                     onClicked: Theme.mobile ? saved.open() : Backend.openLastRecording()
+                }
+                ActionButton {
+                    text: "质量报告"
+                    compact: true
+                    enabled: page.ready && !page.loading
+                    HoverHandler { id: reportHover }
+                    ToolTip.visible: reportHover.hovered && !Theme.mobile
+                    ToolTip.text: "分析当前回放并导出 quality_report.json"
+                    onClicked: {
+                        qualityReport.result = Backend.analyzeCurrentReplay()
+                        qualityReport.open()
+                    }
                 }
                 Label {
                     id: file

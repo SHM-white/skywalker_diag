@@ -158,6 +158,7 @@ public:
     Q_INVOKABLE void stopRecording();
     Q_INVOKABLE void openLastRecording();
     Q_INVOKABLE void loadReplay(const QUrl &file);
+    Q_INVOKABLE QVariantMap analyzeCurrentReplay() const;
     Q_INVOKABLE void closeReplay();
     Q_INVOKABLE void play(bool enabled);
     Q_INVOKABLE void seek(double milliseconds);

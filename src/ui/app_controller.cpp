@@ -1408,6 +1408,43 @@ void AppController::loadReplay(const QUrl &file)
     QMetaObject::invokeMethod(m_player, [p = m_player, path] { p->load(path); }, Qt::QueuedConnection);
 }
 
+QVariantMap AppController::analyzeCurrentReplay() const
+{
+    if (m_playbackPath.isEmpty() || !m_replay.value("ready").toBool()
+        || m_replay.value("loading").toBool()) {
+        return {{"ok", false}, {"message", QStringLiteral("请先加载回放文件")}, {"summary", QString()}};
+    }
+
+    const auto report = recording::analyzeRecording(m_playbackPath, m_view.gapFactor);
+    const QDir folder = QFileInfo(m_playbackPath).absoluteDir();
+    QString error;
+    if (!recording::saveQualityReport(folder.absolutePath(), report, &error)) {
+        return {{"ok", false}, {"message", QStringLiteral("质量报告导出失败：%1").arg(error)},
+                {"summary", QString()}};
+    }
+
+    const auto quality = qualitySummary(report);
+    QString summary = QStringLiteral("时间缺口 %1 处").arg(quality.value("totalTimeGaps").toLongLong());
+    const QString channel = quality.value("worstChannel").toString();
+    if (!channel.isEmpty()) {
+        summary += QStringLiteral("\n最差通道 %1 · P99 %2 ms · 最大间隔 %3 ms")
+                       .arg(channel)
+                       .arg(quality.value("worstP99Ms").toDouble(), 0, 'f', 2)
+                       .arg(quality.value("worstMaxMs").toDouble(), 0, 'f', 2);
+    }
+    if (quality.value("rxBinPresent").toBool()) {
+        summary += QStringLiteral("\n事件序号缺口 %1 · COBS 错误 %2 · CRC 错误 %3")
+                       .arg(quality.value("missingEventSeqs").toLongLong())
+                       .arg(quality.value("cobsErrors").toLongLong())
+                       .arg(quality.value("crcErrors").toLongLong());
+    } else {
+        summary += QStringLiteral("\n缺少 rx.bin，仅统计 CSV 数据。");
+    }
+    const QString path = folder.filePath(QStringLiteral("quality_report.json"));
+    return {{"ok", true}, {"message", QStringLiteral("质量报告已保存至\n%1").arg(path)},
+            {"summary", summary}};
+}
+
 void AppController::closeReplay()
 {
     m_playbackPath.clear();
