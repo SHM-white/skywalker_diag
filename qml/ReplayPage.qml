@@ -12,6 +12,45 @@ Item {
     readonly property bool stacked: width < 610
     readonly property bool shortView: height < 340
     readonly property bool compact: width < 950
+    readonly property bool shortcutsEnabled: page.visible && page.ready && !page.loading
+            && playButton.enabled && !csv.visible && !saved.visible
+            && !(page.Window.activeFocusItem instanceof TextInput)
+            && !(page.Window.activeFocusItem instanceof TextEdit)
+
+    function togglePlayback() {
+        Backend.play(!page.playback.playing)
+    }
+
+    function seekBy(offsetMs) {
+        Backend.seek(Math.max(0, Math.min(page.playback.durationMs, page.playback.positionMs + offsetMs)))
+    }
+
+    Shortcut {
+        sequence: "Space"
+        enabled: page.shortcutsEnabled
+        autoRepeat: false
+        onActivated: page.togglePlayback()
+    }
+    Shortcut {
+        sequence: "Left"
+        enabled: page.shortcutsEnabled
+        onActivated: page.seekBy(-5000)
+    }
+    Shortcut {
+        sequence: "Right"
+        enabled: page.shortcutsEnabled
+        onActivated: page.seekBy(5000)
+    }
+    Shortcut {
+        sequence: "Home"
+        enabled: page.shortcutsEnabled
+        onActivated: Backend.seek(0)
+    }
+    Shortcut {
+        sequence: "End"
+        enabled: page.shortcutsEnabled
+        onActivated: Backend.seek(page.playback.durationMs)
+    }
 
     Dialogs.FileDialog {
         id: csv
@@ -202,12 +241,16 @@ Item {
                 columnSpacing: page.compact ? 6 : 14
                 rowSpacing: 4
                 ActionButton {
+                    id: playButton
                     Layout.row: 0
                     Layout.column: 0
                     primary: true
                     text: page.playback.playing ? "暂停" : "播放"
                     enabled: !page.playback.seeking && !timeline.pressed && page.playback.durationMs > 0
-                    onClicked: Backend.play(!page.playback.playing)
+                    onClicked: page.togglePlayback()
+                    HoverHandler { id: playHover }
+                    ToolTip.visible: playHover.hovered && !Theme.mobile
+                    ToolTip.text: "快捷键：Space 播放/暂停 · ←/→ 快退/快进 5 秒 · Home/End 首尾"
                 }
                 ActionButton {
                     Layout.row: 0
