@@ -441,6 +441,32 @@ Flickable {
                     RowLayout {
                         Label { text: "链路统计"; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold }
                         Item { Layout.fillWidth: true }
+                        TextEdit {
+                            id: statusClipboard
+                            visible: false
+                            textFormat: TextEdit.PlainText
+                        }
+                        Timer { id: statusCopyFeedback; interval: 1500 }
+                        ActionButton {
+                            compact: true
+                            text: statusCopyFeedback.running ? "已复制" : "复制状态"
+                            hint: "复制连接状态、数据源和链路统计"
+                            onClicked: {
+                                const source = page.isMock ? "本机仿真"
+                                             : page.isUdp ? "UDP 127.0.0.1:" + (Backend.view.udpPort || 9870)
+                                             : "串口 " + port.displayText + " @ " + Backend.view.baud
+                                const parts = [Backend.phase, source, detail.text]
+                                for (let i = 0; i < linkStats.count; ++i) {
+                                    const stat = linkStats.itemAt(i)
+                                    parts.push(stat.caption + "=" + stat.value)
+                                }
+                                statusClipboard.text = parts.filter(Boolean).join(" | ").replace(/[\r\n\u2028\u2029]+/g, " ")
+                                statusClipboard.selectAll()
+                                statusClipboard.copy()
+                                statusClipboard.clear()
+                                statusCopyFeedback.restart()
+                            }
+                        }
                         ActionButton {
                             compact: true
                             text: "清零设备 QoS"
@@ -456,6 +482,7 @@ Flickable {
                         rowSpacing: 12
                         columnSpacing: 8
                         Repeater {
+                            id: linkStats
                             model: [
                                 { title: "解码帧", key: "frames" }, { title: "遥测包", key: "events" },
                                 { title: "显示丢点", key: "displayDrops" }, { title: "结构错误", key: "malformed" },
