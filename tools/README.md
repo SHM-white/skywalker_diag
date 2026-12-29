@@ -42,6 +42,31 @@ over warnings. Strict mode preserves the reported status.
   Run `python3 tools/telemetry_anomaly_report.py batch.json --baseline previous.json`
   or omit the baseline for a single batch.
 
+## CAN bus budget
+
+`tools/can_bus_budget.py` estimates worst-case stuffed classic CAN load and
+Tindell response times for periodic frames. Supply a JSON array in `schedule.json`.
+
+```json
+[
+  {"name": "gimbal", "id": 256, "dlc": 8, "hz": 1000},
+  {"name": "chassis", "id": 512, "dlc": 8, "hz": 500, "deadline_ms": 1}
+]
+```
+
+```sh
+python3 tools/can_bus_budget.py --schedule schedule.json --bitrate 1000000 --max-util 70 --json
+python3 -m unittest discover -s tools -p 'test_can_bus_budget.py'
+```
+
+IDs must be unique. Set `"extended": true` for 29-bit IDs. Deadlines default
+to one period. The model uses lower numeric IDs first, one bit time of
+arbitration margin and no release jitter. It covers classic frames with 0–8
+data bytes, including on CAN-FD buses. It does not model CAN-FD data frames.
+An unbounded wait appears as `null` in `wcrt_ms`. Omit `--json` for text.
+Exit status is 0 when load is within budget and all deadlines are met, or 1
+for excess load, missed deadlines or invalid schedule data.
+
 ## Tests
 
 ```sh
