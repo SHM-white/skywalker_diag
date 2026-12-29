@@ -25,6 +25,11 @@ Item {
         Backend.seek(Math.max(0, Math.min(page.playback.durationMs, page.playback.positionMs + offsetMs)))
     }
 
+    function openQualityReport() {
+        qualityReport.result = Backend.analyzeCurrentReplay()
+        qualityReport.open()
+    }
+
     Shortcut {
         sequence: "Space"
         enabled: page.shortcutsEnabled
@@ -50,6 +55,12 @@ Item {
         sequence: "End"
         enabled: page.shortcutsEnabled
         onActivated: Backend.seek(page.playback.durationMs)
+    }
+    Shortcut {
+        sequence: "Q"
+        enabled: page.shortcutsEnabled
+        autoRepeat: false
+        onActivated: page.openQualityReport()
     }
 
     Dialogs.FileDialog {
@@ -202,11 +213,8 @@ Item {
                     enabled: page.ready && !page.loading
                     HoverHandler { id: reportHover }
                     ToolTip.visible: reportHover.hovered && !Theme.mobile
-                    ToolTip.text: "分析当前回放并导出 quality_report.json"
-                    onClicked: {
-                        qualityReport.result = Backend.analyzeCurrentReplay()
-                        qualityReport.open()
-                    }
+                    ToolTip.text: "分析当前回放并导出 quality_report.json（Q）"
+                    onClicked: page.openQualityReport()
                 }
                 Label {
                     id: file
