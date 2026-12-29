@@ -2,6 +2,19 @@
 
 Run these examples from the repository root with Python 3.9 or newer.
 
+## Quick reference
+
+| Tool | Purpose | Standard output | File exports |
+| --- | --- | --- | --- |
+| `diag_gate.py` | Combine CI checks into a PASS, WARN or FAIL result | Markdown or `--json` | `--md-out`, `--json-out` |
+| `sirin_audit.py` | Check protocol parity and summarize linker map footprints | Text or `--json` | `--md-out` for `parity` or `footprint` |
+| `sl2_inspect.py` | Check recording metadata and list files and sizes | `--json` | `--md-out` |
+| `batch_quality_report.py` | Analyze recordings or compare saved batches | Markdown | `--json-out`, `--md-out` (also with `--diff`) |
+| `telemetry_anomaly_report.py` | Score saved reports and flag anomalies | Markdown | `--md-out` |
+| `can_bus_budget.py` | Estimate classic CAN load and check frame deadlines | Text or `--json` | `--md-out` |
+| `imu_drift_audit.py` | Measure IMU noise, drift and Allan deviation | Text or `--json` | `--md-out` (UTF-8 text) |
+| `motor_thermal_budget.py` | Estimate winding temperatures and threshold crossings | Text or `--json` | `--md-out` |
+
 ## CI gate
 
 ```sh
