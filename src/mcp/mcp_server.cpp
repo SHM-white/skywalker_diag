@@ -327,6 +327,7 @@ QJsonArray toolDefinitions()
                                  {"inputSchema", objectSchema(properties, required)}, {"annotations", hints}});
     };
     add("get_status", "Inspect the shared connection, device, statistics, recording, replay and MCP settings.", true);
+    add("get_qos_summary", "Read live connection quality, packet and frame rates, drops, and CRC and COBS error counts.", true);
     add("get_motor_status", "Read all 14 motor feedback states. Missing or stale data is unknown.", true);
     add("list_channels", "List live or replay channels and their latest samples. Filter by name or unit.", true,
         {{"target", target}, {"filter", text}, {"activeOnly", flag}});
@@ -369,7 +370,7 @@ const QJsonArray Tools = toolDefinitions();
 const QMap<QString, QString> Resources{
     {"skywalker://status", "get_status"}, {"skywalker://motors", "get_motor_status"},
     {"skywalker://channels", "list_channels"}, {"skywalker://parameters", "list_parameters"},
-    {"skywalker://journal", "get_journal"}
+    {"skywalker://journal", "get_journal"}, {"skywalker://qos", "get_qos_summary"}
 };
 } // namespace
 
@@ -681,11 +682,14 @@ QJsonObject listRecordings(AppController *c)
 QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) const
 {
     auto *c = m_controller;
-    if (tool == "get_status") {
+    if (tool == "get_status" || tool == "get_qos_summary") {
         auto status = connectionStatus(c);
+        status.insert("stats", QJsonObject::fromVariantMap(c->stats()));
+        if (tool == "get_qos_summary")
+            return status;
+
         const auto view = QJsonObject::fromVariantMap(c->view());
         status.insert("device", QJsonObject::fromVariantMap(c->device()));
-        status.insert("stats", QJsonObject::fromVariantMap(c->stats()));
         status.insert("recording", QJsonObject::fromVariantMap(c->recording()));
         status.insert("replay", QJsonObject::fromVariantMap(c->replay()));
         status.insert("view", QJsonObject{{"page", view.value("page")}, {"seconds", view.value("seconds")},
