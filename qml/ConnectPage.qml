@@ -644,6 +644,32 @@ Flickable {
                             text: "复制地址"
                             onClicked: Backend.copyMcpUrl()
                         }
+                        ActionButton {
+                            compact: true
+                            text: mcpCopiedTimer.running ? "已复制" : "复制配置"
+                            ToolTip.visible: hovered
+                            ToolTip.text: "复制 Claude / MCP 客户端 JSON 配置片段"
+                            onClicked: {
+                                mcpClipboard.text = JSON.stringify({
+                                    mcpServers: {
+                                        skywalker_diag: { type: "http", url: Backend.mcpUrl }
+                                    }
+                                }, null, 2)
+                                mcpClipboard.selectAll()
+                                mcpClipboard.copy()
+                                mcpClipboard.clear()
+                                mcpCopiedTimer.restart()
+                            }
+                            TextEdit {
+                                id: mcpClipboard
+                                visible: false
+                                textFormat: TextEdit.PlainText
+                            }
+                            Timer {
+                                id: mcpCopiedTimer
+                                interval: 1500
+                            }
+                        }
                     }
                 }
                 Label {
