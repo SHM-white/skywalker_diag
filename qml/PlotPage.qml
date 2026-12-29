@@ -54,19 +54,32 @@ Item {
         return '"' + String(value).replace(/"/g, '""') + '"'
     }
 
+    function snapshotRow(index) {
+        const row = channelRows.items.get(index).model
+        const plotted = row.plotted ?? row.inPlot ?? row.selected ?? row.checked
+                        ?? row.active ?? row.visible ?? row.enabled
+        if (!plotted)
+            return null
+        const name = row.name ?? row.keyName ?? row.displayName ?? row.label ?? row.display
+        const value = row.latestValue ?? row.latest ?? row.lastValue ?? row.value
+                      ?? row.valueText ?? row.latestText ?? row.lastText
+        return name != null && value != null ? { name: name, value: value } : null
+    }
+
+    function hasSnapshotData() {
+        for (let i = 0; i < channelRows.items.count; ++i) {
+            if (snapshotRow(i))
+                return true
+        }
+        return false
+    }
+
     function copySnapshot() {
         const lines = ["channel,value"]
         for (let i = 0; i < channelRows.items.count; ++i) {
-            const row = channelRows.items.get(i).model
-            const plotted = row.plotted ?? row.inPlot ?? row.selected ?? row.checked
-                            ?? row.active ?? row.visible ?? row.enabled
-            if (!plotted)
-                continue
-            const name = row.name ?? row.keyName ?? row.displayName ?? row.label ?? row.display
-            const value = row.latestValue ?? row.latest ?? row.lastValue ?? row.value
-                          ?? row.valueText ?? row.latestText ?? row.lastText
-            if (name != null && value != null)
-                lines.push(csvField(name) + "," + csvField(value))
+            const row = snapshotRow(i)
+            if (row)
+                lines.push(csvField(row.name) + "," + csvField(row.value))
         }
         if (lines.length > 1) {
             csvClipboard.text = lines.join("\r\n")
@@ -83,6 +96,12 @@ Item {
         autoRepeat: false
         enabled: page.shortcutsEnabled && plot.visible
         onActivated: page.resetView()
+    }
+    Shortcut {
+        sequence: "Ctrl+E"
+        autoRepeat: false
+        enabled: page.shortcutsEnabled && plot.visible && page.hasSnapshotData()
+        onActivated: page.copySnapshot()
     }
     Shortcut {
         sequence: "Space"
@@ -248,7 +267,7 @@ Item {
                 ActionButton {
                     compact: true
                     text: "复制快照"
-                    hint: "复制当前绘图通道名称和最新值为 CSV"
+                    hint: "复制当前绘图通道名称和最新值为 CSV（Ctrl+E）"
                     onClicked: page.copySnapshot()
                 }
             }

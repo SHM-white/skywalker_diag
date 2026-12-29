@@ -236,10 +236,10 @@ mkdir -p dist
 | 实时变量 | `Space` | 暂停或恢复曲线显示 |
 | 实时变量 | `R` | 重置绘图时间窗口，也可点击「重置视图」。输入文本时快捷键无效 |
 | 实时变量 | `Ctrl+F` | 展开变量目录并将焦点移到搜索框 |
-| 实时变量 | 工具栏「复制快照」 | 将当前绘图通道的名称和最新值复制为 CSV |
+| 实时变量（`PlotPage`） | `Ctrl+E` /「复制快照」 | 将当前绘图通道的名称和最新值复制为 CSV。编辑文本或无数据时快捷键无效 |
 | 设备参数 | `Ctrl+F` | 聚焦参数搜索框并选中全部搜索文字 |
 | 设备参数 | 工具栏「复制 JSON」 | 将全部参数（包括未写入的修改）复制为格式化 JSON |
-| 设备参数（`ParamsPage`） | 「复制差异 JSON」 | 仅将未写入的参数修改复制为 JSON |
+| 设备参数（`ParamsPage`） | `Ctrl+Shift+J` /「复制差异 JSON」 | 有未写入的修改且参数操作空闲时，将差异复制为 JSON |
 | 数据录制 | `Ctrl+Shift+R` | 开始或停止录制。编辑文本或选择目录时无效 |
 | 数据录制（`RecordPage`） | 「打开目录」 | 在文件管理器中打开录制目录 |
 | 历史回放 | `Space` | 播放或暂停 |
@@ -273,7 +273,7 @@ mkdir -p dist
 | --- | --- |
 | 只读工具 | `get_status`、`get_qos_summary`、`get_motor_status`、`list_channels`、`get_channel_samples`、`get_channel_stats`、`list_parameters`、`read_parameters`、`list_recordings`、`get_recording_quality`、`get_replay_status`、`get_journal`、`list_presets` |
 | 控制与写参工具 | `connection_control`、`set_subscriptions`、`write_parameters`、`recording_control`、`replay_control`、`diagnostics_control` |
-| JSON 资源 | `skywalker://status`、`skywalker://qos`、`skywalker://motors`、`skywalker://channels`、`skywalker://parameters`、`skywalker://recording/quality`、`skywalker://journal`、`skywalker://presets` |
+| JSON 资源 | `skywalker://status`、`skywalker://qos`、`skywalker://motors`、`skywalker://channels`、`skywalker://parameters`、`skywalker://recording/quality`、`skywalker://replay`、`skywalker://journal`、`skywalker://presets` |
 
 - 调用 `get_qos_summary` 或读取 `skywalker://qos` 可查看当前连接的通信质量摘要。
 - 读取 `skywalker://presets` 或调用 `list_presets` 可查看已保存的视图和订阅预设。

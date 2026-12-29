@@ -379,7 +379,8 @@ const QMap<QString, QString> Resources{
     {"skywalker://status", "get_status"}, {"skywalker://motors", "get_motor_status"},
     {"skywalker://channels", "list_channels"}, {"skywalker://parameters", "list_parameters"},
     {"skywalker://journal", "get_journal"}, {"skywalker://qos", "get_qos_summary"},
-    {"skywalker://recording/quality", "get_recording_quality"}, {"skywalker://presets", "list_presets"}
+    {"skywalker://recording/quality", "get_recording_quality"}, {"skywalker://presets", "list_presets"},
+    {"skywalker://replay", "get_replay_status"}
 };
 
 QString resolveQualityRecording(AppController *c, const QJsonObject &args, QString &target);

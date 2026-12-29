@@ -58,6 +58,13 @@ Item {
     }
 
     Shortcut {
+        sequence: "Ctrl+Shift+J"
+        context: Qt.WindowShortcut
+        autoRepeat: false
+        enabled: copyDiffButton.visible && copyDiffButton.enabled
+        onActivated: page.copyParameters(true)
+    }
+    Shortcut {
         sequence: "Ctrl+F"
         context: Qt.WindowShortcut
         enabled: page.visible && page.enabled && searchField.visible && searchField.enabled
@@ -229,9 +236,10 @@ Item {
                         onClicked: page.copyParameters(false)
                     }
                     ActionButton {
+                        id: copyDiffButton
                         compact: true
                         text: diffFeedback.running ? "已复制" : "复制差异 JSON"
-                        hint: "复制已修改参数的当前值和待写入的新值"
+                        hint: "复制已修改参数的当前值和待写入的新值（Ctrl+Shift+J）"
                         enabled: page.params.dirtyCount > 0 && !Backend.paramsBusy
                         onClicked: page.copyParameters(true)
                     }
