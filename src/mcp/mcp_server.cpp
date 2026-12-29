@@ -349,6 +349,8 @@ QJsonArray toolDefinitions()
     add("get_replay_status", "Read whether a replay is loaded, its file path, playing or paused state, "
         "position, duration and speed.", true);
     add("get_journal", "Read up to 60 recent session messages, newest first.", true, {{"limit", number}});
+    add("get_journal_summary", "Read the retained message count and latest journal entry. "
+        "The journal stores no severity, so byLevel is empty.", true);
     add("list_presets", "List saved view and subscription presets.", true);
     add("connection_control", "Refresh serial ports, connect to a source or disconnect the GUI.", false,
         {{"action", choices({"refresh_ports", "connect", "disconnect"})},
@@ -382,6 +384,7 @@ const QMap<QString, QString> Resources{
     {"skywalker://motors/summary", "get_motor_summary"},
     {"skywalker://channels", "list_channels"}, {"skywalker://parameters", "list_parameters"},
     {"skywalker://journal", "get_journal"}, {"skywalker://qos", "get_qos_summary"},
+    {"skywalker://journal/summary", "get_journal_summary"},
     {"skywalker://recordings/summary", "get_recording_summary"},
     {"skywalker://recording/quality", "get_recording_quality"}, {"skywalker://presets", "list_presets"},
     {"skywalker://replay", "get_replay_status"}
@@ -793,8 +796,17 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
                 {"totalRecordings", recordings.size()},
                 {"newest", recordings.isEmpty() ? QJsonValue(QJsonValue::Null) : recordings.first()}};
     }
-    if (tool == "get_journal") {
+    if (tool == "get_journal" || tool == "get_journal_summary") {
         const auto journal = c->journal();
+        if (tool == "get_journal_summary") {
+            QJsonValue latest(QJsonValue::Null);
+            if (!journal.isEmpty()) {
+                // AppController::log stores "HH:mm:ss  <message>" without a severity field.
+                const auto &entry = journal.first();
+                latest = QJsonObject{{"time", entry.left(8)}, {"message", entry.mid(10)}};
+            }
+            return {{"total", int(journal.size())}, {"byLevel", QJsonObject{}}, {"latest", latest}};
+        }
         const int limit = int(std::clamp(args.value("limit").toDouble(30), 1.0, 60.0));
         return {{"total", int(journal.size())}, {"entries", QJsonArray::fromStringList(journal.mid(0, limit))}};
     }
