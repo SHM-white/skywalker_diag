@@ -341,6 +341,7 @@ QJsonArray toolDefinitions()
         "cached or active channels. The window defaults to 5 seconds.", true,
         {{"channel", text}, {"target", target}, {"windowSec", number}});
     add("list_parameters", "Inspect cached typed parameters, limits and pending GUI edits.", true, {{"filter", text}});
+    add("get_parameter_diff", "List pending GUI edits with current values and edited inputs.", true);
     add("read_parameters", "Refresh parameter values from the connected SirinLink device.", true);
     add("list_recordings", "List recording sessions, CSV paths and metadata, newest first.", true);
     add("get_recording_summary", "Get the recording state, total session count and newest recording with metadata.", true);
@@ -383,6 +384,7 @@ const QMap<QString, QString> Resources{
     {"skywalker://status", "get_status"}, {"skywalker://motors", "get_motor_status"},
     {"skywalker://motors/summary", "get_motor_summary"},
     {"skywalker://channels", "list_channels"}, {"skywalker://parameters", "list_parameters"},
+    {"skywalker://parameters/diff", "get_parameter_diff"},
     {"skywalker://journal", "get_journal"}, {"skywalker://qos", "get_qos_summary"},
     {"skywalker://journal/summary", "get_journal_summary"},
     {"skywalker://recordings/summary", "get_recording_summary"},
@@ -786,6 +788,16 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
                 {"paramsBusy", c->paramsBusy()}, {"paramResult", c->paramResult()}, {"paramError", c->paramError()},
                 {"count", int(parameters.size())}, {"dirtyCount", model->dirtyCount()}, {"canWrite", model->canWrite()},
                 {"validation", model->validation()}, {"modeWarning", model->modeWarning()}, {"parameters", parameters}};
+    }
+    if (tool == "get_parameter_diff") {
+        const auto parameters = snapshot("list_parameters").value("parameters").toArray();
+        QJsonArray pending;
+        for (const auto &value : parameters) {
+            const auto parameter = value.toObject();
+            if (parameter.value("modified").toBool(parameter.value("dirty").toBool()))
+                pending.append(value);
+        }
+        return {{"dirtyCount", int(pending.size())}, {"parameters", pending}};
     }
     if (tool == "list_recordings")
         return listRecordings(c);
