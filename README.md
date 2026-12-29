@@ -246,7 +246,7 @@ mkdir -p dist
 
 **QoS 快照**　底栏的 QoS 警告圆点提示链路质量异常。点击圆点打开弹窗，即可查看并一键复制当前诊断快照。
 
-**离线诊断**　`diag_gate`、`sl2_inspect`、`can_bus_budget`、`imu_drift_audit`、`motor_thermal_budget` 和 `telemetry_anomaly_report` 的用法见 [离线诊断工具说明](tools/README.md)。
+**离线诊断**　`diag_gate`、`sl2_inspect`、`can_bus_budget`、`imu_drift_audit`、`motor_thermal_budget`、`telemetry_anomaly_report`、`batch_quality_report` 和 `sirin_audit` 的用法见 [离线诊断工具说明](tools/README.md)。
 
 ## 本机 AI MCP 接口
 
@@ -254,7 +254,7 @@ mkdir -p dist
 
 也可用 `--mcp` 启用服务，或用 `--mcp-port <port>` 指定端口并启用（1024–65535）。需要控制或写参时，打开「允许控制与写参」或添加 `--mcp-allow-write`。命令行启动选项仅作用于本次会话，不会覆盖已保存的本地视图设置。本机其他程序也能访问该接口，用完请关闭写权限或停止服务。
 
-客户端配置示例（若改过端口，请使用面板中「复制地址」得到的 URL）。
+点击面板中的 **「复制配置」** 按钮即可直接复制可用的 MCP 客户端 JSON 配置片段。若改过端口，请用「复制地址」获取当前 URL，替换下方示例中的地址。
 
 ```json
 {
