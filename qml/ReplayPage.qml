@@ -187,10 +187,10 @@ Item {
         Panel {
             visible: !page.shortView || !page.ready
             Layout.fillWidth: true
-            Layout.preferredHeight: toolbar.columns === 2 ? 98 : page.compact ? 54 : 63
+            Layout.preferredHeight: toolbar.columns === 3 ? 98 : page.compact ? 54 : 63
             GridLayout {
                 id: toolbar
-                columns: page.width < 420 ? 2 : 5
+                columns: page.width < 520 ? 3 : 6
                 anchors.fill: parent
                 anchors.leftMargin: 14
                 anchors.rightMargin: 14
@@ -230,6 +230,25 @@ Item {
                     HoverHandler { id: pathHover }
                     ToolTip.visible: pathHover.hovered && file.truncated
                     ToolTip.text: file.text
+                }
+                TextEdit {
+                    id: pathClipboard
+                    visible: false
+                    textFormat: TextEdit.PlainText
+                }
+                Timer { id: pathFeedback; interval: 1500 }
+                ActionButton {
+                    visible: page.ready && !page.loading && !!page.playback.path
+                    compact: true
+                    text: pathFeedback.running ? "已复制" : "复制路径"
+                    hint: "复制回放 CSV 文件路径"
+                    onClicked: {
+                        pathClipboard.text = page.playback.path
+                        pathClipboard.selectAll()
+                        pathClipboard.copy()
+                        pathClipboard.clear()
+                        pathFeedback.restart()
+                    }
                 }
                 ActionButton {
                     visible: !!page.playback.path || page.loading

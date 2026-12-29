@@ -17,12 +17,36 @@ Item {
         delegate: Item {}
     }
     TextEdit {
-        id: jsonClipboard
+        id: parameterClipboard
         visible: false
         textFormat: TextEdit.PlainText
     }
     Timer { id: jsonFeedback; interval: 1600 }
     Timer { id: diffFeedback; interval: 1600 }
+    Timer { id: csvFeedback; interval: 1600 }
+
+    function copyText(text) {
+        parameterClipboard.text = text
+        parameterClipboard.selectAll()
+        parameterClipboard.copy()
+        parameterClipboard.clear()
+    }
+
+    function csvField(value) {
+        const text = String(value)
+        return /[,"\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text
+    }
+
+    function copyParameterCsv() {
+        const columns = ["keyName", "stableId", "currentText", "inputText", "modified"]
+        const lines = [columns.join(",")]
+        for (let i = 0; i < parameterRows.items.count; ++i) {
+            const row = parameterRows.items.get(i).model
+            lines.push(columns.map(key => csvField(row[key])).join(","))
+        }
+        copyText(lines.join("\r\n"))
+        csvFeedback.restart()
+    }
 
     function copyParameters(onlyModified) {
         const rows = []
@@ -47,10 +71,7 @@ Item {
             }
             rows.push(entry)
         }
-        jsonClipboard.text = JSON.stringify(rows, null, 2)
-        jsonClipboard.selectAll()
-        jsonClipboard.copy()
-        jsonClipboard.clear()
+        copyText(JSON.stringify(rows, null, 2))
         if (onlyModified)
             diffFeedback.restart()
         else
@@ -193,7 +214,7 @@ Item {
                     Layout.leftMargin: page.compact ? 8 : 17
                     Layout.rightMargin: page.compact ? 8 : 17
                     Layout.bottomMargin: page.compact ? 6 : 12
-                    columns: page.width < 560 ? 3 : 5
+                    columns: page.width < 660 ? 3 : 6
                     columnSpacing: 6
                     rowSpacing: 6
                     Field {
@@ -231,9 +252,15 @@ Item {
                         text: jsonFeedback.running ? "已复制" : "复制 JSON"
                         hint: "复制全部参数为 JSON（包括未写入的修改）"
                         enabled: parameterRows.items.count > 0 && !Backend.paramsBusy
-                        Layout.columnSpan: page.width < 560 ? 2 : 1
                         Layout.alignment: Qt.AlignRight
                         onClicked: page.copyParameters(false)
+                    }
+                    ActionButton {
+                        compact: true
+                        text: csvFeedback.running ? "已复制" : "复制表格 CSV"
+                        hint: "复制全部参数为 CSV（包括未写入的修改）"
+                        enabled: parameterRows.items.count > 0 && !Backend.paramsBusy
+                        onClicked: page.copyParameterCsv()
                     }
                     ActionButton {
                         id: copyDiffButton
