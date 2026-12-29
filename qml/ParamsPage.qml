@@ -9,6 +9,16 @@ Item {
     readonly property bool compact: width < 780 || height < 455
     readonly property bool small: width < 960
 
+    Shortcut {
+        sequence: "Ctrl+F"
+        context: Qt.WindowShortcut
+        enabled: page.visible && page.enabled && searchField.visible && searchField.enabled
+        onActivated: {
+            searchField.forceActiveFocus(Qt.ShortcutFocusReason)
+            searchField.selectAll()
+        }
+    }
+
     Panel {
         anchors.fill: parent
         visible: !Backend.online || Backend.readOnlySource
@@ -123,6 +133,42 @@ Item {
                         onClicked: Backend.writeParameters()
                     }
                 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: page.compact ? 8 : 17
+                    Layout.rightMargin: page.compact ? 8 : 17
+                    Layout.bottomMargin: page.compact ? 6 : 12
+                    spacing: 6
+                    Field {
+                        id: searchField
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredHeight: 36
+                        placeholderText: page.compact ? "搜索参数" : "搜索名称、稳定标识或编号"
+                        placeholderTextColor: Theme.subtle
+                        Accessible.name: "搜索参数"
+                        HoverHandler { id: searchHover }
+                        ToolTip.visible: searchHover.hovered
+                        ToolTip.text: "搜索参数（Ctrl+F）"
+                    }
+                    ActionButton {
+                        Layout.preferredWidth: 32
+                        visible: searchField.text.length > 0
+                        compact: true
+                        flat: true
+                        text: "×"
+                        hint: "清空搜索"
+                        Accessible.name: hint
+                        onClicked: {
+                            searchField.clear()
+                            searchField.forceActiveFocus()
+                        }
+                    }
+                    CheckBox {
+                        id: modifiedOnly
+                        text: "仅显示已修改"
+                    }
+                }
                 Rectangle {
                     Layout.fillWidth: true
                     visible: !page.compact
@@ -148,6 +194,10 @@ Item {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: page.params
+                    readonly property string query: searchField.text.trim().toLowerCase()
+                    readonly property bool onlyModified: modifiedOnly.checked
+                    onQueryChanged: positionViewAtBeginning()
+                    onOnlyModifiedChanged: positionViewAtBeginning()
                     ScrollBar.vertical: ScrollBar {}
                     delegate: Rectangle {
                         id: entry
@@ -166,8 +216,13 @@ Item {
                         required property bool modified
                         readonly property bool mode: keyName === "diag.mode" && valueType === "u32"
                         readonly property bool editEnabled: writable && !Backend.paramsBusy
+                        readonly property bool matches: (!parameters.onlyModified || modified)
+                                && (!parameters.query || keyName.toLowerCase().includes(parameters.query)
+                                    || stableId.toLowerCase().includes(parameters.query)
+                                    || ("#" + paramIndex).includes(parameters.query))
                         width: parameters.width
-                        height: page.compact ? 170 : 84
+                        visible: matches
+                        height: matches ? (page.compact ? 170 : 84) : 0
                         color: modified ? "#1b2c35" : "transparent"
                         Rectangle { width: parent.width; height: 1; anchors.bottom: parent.bottom; color: Theme.line }
                         Rectangle {
@@ -291,9 +346,10 @@ Item {
 
                     EmptyState {
                         anchors.fill: parent
-                        visible: parameters.count === 0
-                        heading: Backend.paramsBusy ? "正在读取参数" : "没有可用的参数"
-                        detail: Backend.paramResult
+                        visible: parameters.count === 0 || parameters.contentHeight === 0
+                        heading: parameters.count > 0 ? "没有匹配的参数"
+                                : Backend.paramsBusy ? "正在读取参数" : "没有可用的参数"
+                        detail: parameters.count > 0 ? "请调整搜索条件或筛选选项。" : Backend.paramResult
                     }
                 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
