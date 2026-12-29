@@ -373,8 +373,11 @@ const QJsonArray Tools = toolDefinitions();
 const QMap<QString, QString> Resources{
     {"skywalker://status", "get_status"}, {"skywalker://motors", "get_motor_status"},
     {"skywalker://channels", "list_channels"}, {"skywalker://parameters", "list_parameters"},
-    {"skywalker://journal", "get_journal"}, {"skywalker://qos", "get_qos_summary"}
+    {"skywalker://journal", "get_journal"}, {"skywalker://qos", "get_qos_summary"},
+    {"skywalker://recording/quality", "get_recording_quality"}
 };
+
+QString resolveQualityRecording(AppController *c, const QJsonObject &args, QString &target);
 } // namespace
 
 void McpServer::dispatch(QTcpSocket *socket, Request &r)
@@ -690,6 +693,13 @@ QJsonObject listRecordings(AppController *c)
 QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) const
 {
     auto *c = m_controller;
+    if (tool == "get_recording_quality") {
+        QString target;
+        const auto error = resolveQualityRecording(c, args, target);
+        if (!error.isEmpty())
+            return {{"ok", false}, {"message", error}};
+        return recording::analyzeRecording(target);
+    }
     if (tool == "get_status" || tool == "get_qos_summary") {
         auto status = connectionStatus(c);
         status.insert("stats", QJsonObject::fromVariantMap(c->stats()));
@@ -964,6 +974,26 @@ QString loadRecording(AppController *c, QString path)
     c->loadReplay(QUrl::fromLocalFile(path));
     return {};
 }
+
+QString resolveQualityRecording(AppController *c, const QJsonObject &args, QString &target)
+{
+    target = args.value("name").toString();
+    if (!args.contains("name")) {
+        const auto replay = c->replay();
+        if (replay.value("ready").toBool())
+            target = replay.value("path", replay.value("csvPath")).toString();
+        if (target.isEmpty()) {
+            const auto sessions = recordingSessions(c->view().value("recordDirectory").toString());
+            if (sessions.isEmpty())
+                return "No replay is loaded and no recordings were found.";
+            target = sessions.first().fileName();
+        }
+    }
+    const auto error = resolveRecordingPath(c, target);
+    if (!error.isEmpty())
+        return "Recording not found or inaccessible. " + error;
+    return {};
+}
 } // namespace
 
 void McpServer::callTool(QTcpSocket *socket, const QJsonObject &params)
@@ -992,21 +1022,10 @@ void McpServer::callTool(QTcpSocket *socket, const QJsonObject &params)
     if (!invalid.isNull())
         return fail("Invalid or missing argument: " + invalid);
     if (tool == "get_recording_quality") {
-        QString target = args.value("name").toString();
-        if (!args.contains("name")) {
-            const auto replay = c->replay();
-            if (replay.value("ready").toBool())
-                target = replay.value("path", replay.value("csvPath")).toString();
-            if (target.isEmpty()) {
-                const auto sessions = recordingSessions(c->view().value("recordDirectory").toString());
-                if (sessions.isEmpty())
-                    return fail("No replay is loaded and no recordings were found.");
-                target = sessions.first().fileName();
-            }
-        }
-        const auto error = resolveRecordingPath(c, target);
+        QString target;
+        const auto error = resolveQualityRecording(c, args, target);
         if (!error.isEmpty())
-            return fail("Recording not found or inaccessible. " + error);
+            return fail(error);
         const auto report = recording::analyzeRecording(target);
         const QJsonObject text{{"type", "text"}, {"text", QString::fromUtf8(compact(report))}};
         return result(socket, {{"content", QJsonArray{text}}, {"structuredContent", report}, {"isError", false}});

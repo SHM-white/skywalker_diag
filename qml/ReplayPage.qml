@@ -102,6 +102,7 @@ Item {
     Popup {
         id: qualityReport
         property var result: ({})
+        onClosed: copyFeedback.stop()
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(440, parent.width - 24)
@@ -113,6 +114,24 @@ Item {
             RowLayout {
                 Label { text: "质量报告"; color: Theme.text; font.pixelSize: 16 }
                 Item { Layout.fillWidth: true }
+                TextEdit {
+                    id: reportClipboard
+                    visible: false
+                    textFormat: TextEdit.PlainText
+                }
+                Timer { id: copyFeedback; interval: 1500 }
+                ActionButton {
+                    Layout.preferredWidth: 84
+                    text: copyFeedback.running ? "已复制" : "复制摘要"
+                    enabled: reportMessage.text.length > 0 || reportSummary.text.length > 0
+                    onClicked: {
+                        reportClipboard.text = [reportMessage.text, reportSummary.text].filter(Boolean).join("\n\n")
+                        reportClipboard.selectAll()
+                        reportClipboard.copy()
+                        reportClipboard.clear()
+                        copyFeedback.restart()
+                    }
+                }
                 ActionButton { text: "关闭"; onClicked: qualityReport.close() }
             }
             ScrollView {
@@ -125,6 +144,7 @@ Item {
                     width: reportView.availableWidth
                     spacing: 12
                     Label {
+                        id: reportMessage
                         width: parent.width
                         text: qualityReport.result.message || ""
                         textFormat: Text.PlainText
@@ -132,6 +152,7 @@ Item {
                         color: qualityReport.result.ok ? Theme.accent : Theme.amber
                     }
                     Label {
+                        id: reportSummary
                         width: parent.width
                         text: qualityReport.result.summary || ""
                         textFormat: Text.PlainText
