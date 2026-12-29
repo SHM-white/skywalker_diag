@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQml.Models
 import SkyWalker.Diag
 
 Item {
@@ -8,6 +9,38 @@ Item {
     readonly property var params: Backend.parameters
     readonly property bool compact: width < 780 || height < 455
     readonly property bool small: width < 960
+
+    // Read the model directly so scrolling and search don't limit the export.
+    DelegateModel {
+        id: parameterRows
+        model: page.params
+        delegate: Item {}
+    }
+    TextEdit {
+        id: jsonClipboard
+        visible: false
+        textFormat: TextEdit.PlainText
+    }
+    Timer { id: jsonFeedback; interval: 1600 }
+
+    function copyParameters() {
+        const rows = []
+        for (let i = 0; i < parameterRows.items.count; ++i) {
+            const row = parameterRows.items.get(i).model
+            const entry = {}
+            for (const key of Object.keys(row)) {
+                if (key !== "objectName" && key !== "modelData" && key !== "hasModelChildren"
+                        && key !== "index" && typeof row[key] !== "function")
+                    entry[key] = row[key]
+            }
+            rows.push(entry)
+        }
+        jsonClipboard.text = JSON.stringify(rows, null, 2)
+        jsonClipboard.selectAll()
+        jsonClipboard.copy()
+        jsonClipboard.clear()
+        jsonFeedback.restart()
+    }
 
     Shortcut {
         sequence: "Ctrl+F"
@@ -167,6 +200,13 @@ Item {
                     CheckBox {
                         id: modifiedOnly
                         text: "仅显示已修改"
+                    }
+                    ActionButton {
+                        compact: true
+                        text: jsonFeedback.running ? "已复制" : "复制 JSON"
+                        hint: "复制全部参数为 JSON（包括未写入的修改）"
+                        enabled: parameterRows.items.count > 0 && !Backend.paramsBusy
+                        onClicked: page.copyParameters()
                     }
                 }
                 Rectangle {

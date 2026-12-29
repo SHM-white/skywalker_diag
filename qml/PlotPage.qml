@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQml.Models
 import SkyWalker.Diag
 
 Item {
@@ -33,6 +34,56 @@ Item {
     readonly property TextField searchField: findControl(channels, item =>
         item instanceof TextField && /搜索|筛选|过滤|查找|名称|关键字|关键词|search|filter/i.test(item.placeholderText))
 
+    function resetView() {
+        Backend.setSeconds(Backend.view.defaultSeconds ?? 10)
+    }
+
+    DelegateModel {
+        id: channelRows
+        model: Backend.catalog
+        delegate: Item {}
+    }
+    TextEdit {
+        id: csvClipboard
+        visible: false
+        textFormat: TextEdit.PlainText
+    }
+    Timer { id: snapshotFeedback; interval: 1600 }
+
+    function csvField(value) {
+        return '"' + String(value).replace(/"/g, '""') + '"'
+    }
+
+    function copySnapshot() {
+        const lines = ["channel,value"]
+        for (let i = 0; i < channelRows.items.count; ++i) {
+            const row = channelRows.items.get(i).model
+            const plotted = row.plotted ?? row.inPlot ?? row.selected ?? row.checked
+                            ?? row.active ?? row.visible ?? row.enabled
+            if (!plotted)
+                continue
+            const name = row.name ?? row.keyName ?? row.displayName ?? row.label ?? row.display
+            const value = row.latestValue ?? row.latest ?? row.lastValue ?? row.value
+                          ?? row.valueText ?? row.latestText ?? row.lastText
+            if (name != null && value != null)
+                lines.push(csvField(name) + "," + csvField(value))
+        }
+        if (lines.length > 1) {
+            csvClipboard.text = lines.join("\r\n")
+            csvClipboard.selectAll()
+            csvClipboard.copy()
+            csvClipboard.clear()
+        }
+        snapshotStatus.text = lines.length > 1 ? "已复制 " + (lines.length - 1) + " 项" : "暂无快照"
+        snapshotFeedback.restart()
+    }
+
+    Shortcut {
+        sequence: "R"
+        autoRepeat: false
+        enabled: page.shortcutsEnabled && plot.visible
+        onActivated: page.resetView()
+    }
     Shortcut {
         sequence: "Space"
         autoRepeat: false
@@ -174,15 +225,41 @@ Item {
                 onDoubleClicked: Backend.setCatalogWidth(460)
             }
         }
-        TraceView {
-            id: plot
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumWidth: page.singlePane ? 0 : 380
             visible: !page.singlePane || !page.choosing
-            singlePane: page.singlePane
-            onShowChannels: page.choosing = true
-            catalog: Backend.catalog
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    id: snapshotStatus
+                    Layout.fillWidth: true
+                    color: Theme.subtle
+                    elide: Text.ElideRight
+                    opacity: snapshotFeedback.running ? 1 : 0
+                }
+                ActionButton {
+                    compact: true
+                    text: "重置视图"
+                    hint: "重置绘图时间窗口（R）"
+                    onClicked: page.resetView()
+                }
+                ActionButton {
+                    compact: true
+                    text: "复制快照"
+                    hint: "复制当前绘图通道名称和最新值为 CSV"
+                    onClicked: page.copySnapshot()
+                }
+            }
+            TraceView {
+                id: plot
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                singlePane: page.singlePane
+                onShowChannels: page.choosing = true
+                catalog: Backend.catalog
+            }
         }
     }
 }
