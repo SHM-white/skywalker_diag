@@ -333,6 +333,8 @@ QJsonArray toolDefinitions()
     add("get_motor_summary", "Aggregate online, offline, and unknown motor counts and list non-online motor names.", true);
     add("list_channels", "List live or replay channels and their latest samples. Filter by name or unit.", true,
         {{"target", target}, {"filter", text}, {"activeOnly", flag}});
+    add("get_channel_summary", "Count total and active live or replay channels and group channels by unit.", true,
+        {{"target", target}});
     add("get_channel_samples", "Window statistics and [seconds, value] samples. Defaults to 16 active channels, "
         "5 seconds and 200 points. Set maxPoints to 0 for statistics only.", true,
         {{"channels", QJsonObject{{"type", "array"}, {"items", text}}}, {"target", target},
@@ -383,7 +385,8 @@ const QJsonArray Tools = toolDefinitions();
 const QMap<QString, QString> Resources{
     {"skywalker://status", "get_status"}, {"skywalker://motors", "get_motor_status"},
     {"skywalker://motors/summary", "get_motor_summary"},
-    {"skywalker://channels", "list_channels"}, {"skywalker://parameters", "list_parameters"},
+    {"skywalker://channels", "list_channels"}, {"skywalker://channels/summary", "get_channel_summary"},
+    {"skywalker://parameters", "list_parameters"},
     {"skywalker://parameters/diff", "get_parameter_diff"},
     {"skywalker://journal", "get_journal"}, {"skywalker://qos", "get_qos_summary"},
     {"skywalker://journal/summary", "get_journal_summary"},
@@ -780,6 +783,21 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
         if (tool == "list_channels")
             return listChannels(catalog, target, args);
         return channelSamples(catalog, target, args, tool == "get_channel_stats");
+    }
+    if (tool == "get_channel_summary") {
+        const auto listing = snapshot("list_channels", args);
+        const auto channels = listing.value("channels").toArray();
+        int active = 0;
+        QJsonObject units;
+        for (const auto &value : channels) {
+            const auto channel = value.toObject();
+            if (channel.value("active").toBool())
+                ++active;
+            const auto unit = channel.value("unit").toString();
+            units.insert(unit, units.value(unit).toInt() + 1);
+        }
+        return {{"target", listing.value("target")}, {"total", int(channels.size())},
+                {"active", active}, {"units", units}};
     }
     if (tool == "list_parameters") {
         const auto *model = c->parameters();
