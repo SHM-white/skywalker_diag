@@ -351,6 +351,8 @@ QJsonArray toolDefinitions()
         "Omit name to use the loaded replay or the newest recording.", true, {{"name", text}});
     add("get_replay_status", "Read whether a replay is loaded, its file path, playing or paused state, "
         "position, duration and speed.", true);
+    add("get_replay_summary", "Return a compact summary of replay load state, playback status, path, "
+        "position, duration and speed.", true);
     add("get_journal", "Read up to 60 recent session messages, newest first.", true, {{"limit", number}});
     add("get_journal_summary", "Read the retained message count and latest journal entry. "
         "The journal stores no severity, so byLevel is empty.", true);
@@ -394,7 +396,8 @@ const QMap<QString, QString> Resources{
     {"skywalker://recordings/summary", "get_recording_summary"},
     {"skywalker://recording/quality", "get_recording_quality"}, {"skywalker://presets", "list_presets"},
     {"skywalker://presets/summary", "get_preset_summary"},
-    {"skywalker://replay", "get_replay_status"}
+    {"skywalker://replay", "get_replay_status"},
+    {"skywalker://replay/summary", "get_replay_summary"}
 };
 
 QString resolveQualityRecording(AppController *c, const QJsonObject &args, QString &target);
@@ -733,13 +736,20 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
             return {{"ok", false}, {"message", error}};
         return recording::analyzeRecording(target);
     }
-    if (tool == "get_replay_status") {
+    if (tool == "get_replay_status" || tool == "get_replay_summary") {
         auto replay = QJsonObject::fromVariantMap(c->replay());
         const bool loaded = replay.value("ready").toBool();
-        replay.insert("loaded", loaded);
-        replay.insert("paused", loaded && !replay.value("playing").toBool());
+        const bool playing = replay.value("playing").toBool();
         if (loaded && !replay.contains("path"))
             replay.insert("path", replay.value("csvPath"));
+        if (tool == "get_replay_summary") {
+            const auto path = replay.value("path").toString();
+            return {{"loaded", loaded}, {"playing", playing}, {"paused", loaded && !playing},
+                    {"path", path}, {"positionMs", replay.value("positionMs")},
+                    {"durationMs", replay.value("durationMs")}, {"speed", replay.value("speed")}};
+        }
+        replay.insert("loaded", loaded);
+        replay.insert("paused", loaded && !playing);
         return replay;
     }
     if (tool == "get_status" || tool == "get_qos_summary") {

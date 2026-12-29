@@ -273,9 +273,9 @@ mkdir -p dist
 
 | 类别 | 名称 |
 | --- | --- |
-| 只读工具 | `get_status`、`get_qos_summary`、`get_motor_status`、`get_motor_summary`、`list_channels`、`get_channel_summary`、`get_channel_samples`、`get_channel_stats`、`list_parameters`、`get_parameter_diff`、`read_parameters`、`list_recordings`、`get_recording_summary`、`get_recording_quality`、`get_replay_status`、`get_journal`、`get_journal_summary`、`list_presets`、`get_preset_summary` |
+| 只读工具 | `get_status`、`get_qos_summary`、`get_motor_status`、`get_motor_summary`、`list_channels`、`get_channel_summary`、`get_channel_samples`、`get_channel_stats`、`list_parameters`、`get_parameter_diff`、`read_parameters`、`list_recordings`、`get_recording_summary`、`get_recording_quality`、`get_replay_status`、`get_replay_summary`、`get_journal`、`get_journal_summary`、`list_presets`、`get_preset_summary` |
 | 控制与写参工具 | `connection_control`、`set_subscriptions`、`write_parameters`、`recording_control`、`replay_control`、`diagnostics_control` |
-| JSON 资源 | `skywalker://status`、`skywalker://qos`、`skywalker://motors`、`skywalker://motors/summary`、`skywalker://channels`、`skywalker://channels/summary`、`skywalker://parameters`、`skywalker://parameters/diff`、`skywalker://recordings/summary`、`skywalker://recording/quality`、`skywalker://replay`、`skywalker://journal`、`skywalker://journal/summary`、`skywalker://presets`、`skywalker://presets/summary` |
+| JSON 资源 | `skywalker://status`、`skywalker://qos`、`skywalker://motors`、`skywalker://motors/summary`、`skywalker://channels`、`skywalker://channels/summary`、`skywalker://parameters`、`skywalker://parameters/diff`、`skywalker://recordings/summary`、`skywalker://recording/quality`、`skywalker://replay`、`skywalker://replay/summary`、`skywalker://journal`、`skywalker://journal/summary`、`skywalker://presets`、`skywalker://presets/summary` |
 
 - 调用 `get_qos_summary` 或读取 `skywalker://qos` 可查看当前连接的通信质量摘要。
 - 调用 `get_parameter_diff` 或读取 `skywalker://parameters/diff` 可查看界面中未提交的参数数量（`dirtyCount`）和列表（`parameters`）。列表仅包含已修改的参数，可对比当前值（`current`）和编辑后的输入（`input`）。
