@@ -55,7 +55,7 @@ Tindell response times for periodic frames. Supply a JSON array in `schedule.jso
 ```
 
 ```sh
-python3 tools/can_bus_budget.py --schedule schedule.json --bitrate 1000000 --max-util 70 --json
+python3 tools/can_bus_budget.py --schedule schedule.json --bitrate 1000000 --max-util 70 --json  # Optional: --md-out <PATH>
 python3 -m unittest discover -s tools -p 'test_can_bus_budget.py'
 ```
 

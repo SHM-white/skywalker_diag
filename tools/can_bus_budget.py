@@ -108,12 +108,38 @@ def analyze_can_schedule(frames, *, bitrate_bps: int = 1_000_000,
     }
 
 
+def _markdown_report(report, max_util):
+    lines = [
+        "# CAN bus budget",
+        "",
+        f"Bitrate: {report['bitrate_bps']} bps  ",
+        f"Load: {report['total_utilization_pct']:.2f}% (limit {max_util:g}%)  ",
+        f"Over budget: {'yes' if report['over_budget'] else 'no'}  ",
+        f"All schedulable: {'yes' if report['all_schedulable'] else 'no'}",
+        "",
+        "| ID | Name | Bits | TX (ms) | Blocking (ms) | Load | WCRT (ms) | Deadline (ms) | Status |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for row in report["frames"]:
+        name = " ".join(row["name"].splitlines()).replace("\\", "\\\\").replace("|", "\\|")
+        wcrt = "unbounded" if row["wcrt_ms"] is None else f"{row['wcrt_ms']:g}"
+        status = "OK" if row["schedulable"] else "MISS"
+        lines.append(
+            f"| {row['id']:#x} | {name} | {row['bits']} | {row['tx_ms']:g} | "
+            f"{row['blocking_ms']:g} | {row['utilization_pct']:.2f}% | {wcrt} | "
+            f"{row['deadline_ms']:g} | {status} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--schedule", required=True, type=Path)
     parser.add_argument("--bitrate", type=int, default=1_000_000)
     parser.add_argument("--max-util", type=float, default=70.0)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--md-out", type=Path, metavar="PATH",
+                        help="Also write the Markdown report to PATH")
     args = parser.parse_args(argv)
     try:
         frames = json.loads(args.schedule.read_text(encoding="utf-8"))
@@ -135,6 +161,13 @@ def main(argv=None):
             status = "OK" if row["schedulable"] else "MISS"
             print(f"{row['id']:#x} {row['name']}  {row['utilization_pct']:.2f}%  "
                   f"WCRT {duration}  deadline {row['deadline_ms']:g} ms  {status}")
+    if args.md_out is not None:
+        try:
+            args.md_out.parent.mkdir(parents=True, exist_ok=True)
+            args.md_out.write_text(_markdown_report(report, args.max_util), encoding="utf-8")
+        except (OSError, UnicodeError) as error:
+            print(f"Cannot write Markdown report: {error}", file=sys.stderr)
+            return 1
     return int(report["over_budget"] or not report["all_schedulable"])
 
 
