@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQml.Models
 import SkyWalker.Diag
 
 Panel {
@@ -33,6 +34,17 @@ Panel {
     ]
 
     TraceSettings { id: editor }
+    DelegateModel {
+        id: filteredChannels
+        model: table.catalog.filteredModel
+        delegate: QtObject {}
+    }
+    TextEdit {
+        id: namesClipboard
+        visible: false
+        textFormat: TextEdit.PlainText
+    }
+    Timer { id: copyNamesFeedback; interval: 1500 }
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 1
@@ -119,10 +131,10 @@ Panel {
             Layout.leftMargin: table.side
             Layout.rightMargin: table.side
             Layout.bottomMargin: table.shortView ? 2 : 10
-            enabled: table.editable
             spacing: 6
             ActionButton {
                 visible: !table.hasFilter
+                enabled: table.editable
                 compact: true
                 text: "前 8 路"
                 hint: "前 8 路按推荐频率勾选"
@@ -130,6 +142,7 @@ Panel {
             }
             ActionButton {
                 visible: !table.hasFilter
+                enabled: table.editable
                 compact: true
                 text: "全选"
                 hint: "所有可订阅变量按推荐频率勾选"
@@ -154,9 +167,25 @@ Panel {
                 hint: "取消其他变量，仅勾选当前检索结果"
                 onClicked: table.catalog.selectOnlyFiltered()
             }
-            ActionButton { compact: true; text: "清空"; onClicked: table.catalog.preset(0) }
+            ActionButton { compact: true; enabled: table.editable; text: "清空"; onClicked: table.catalog.preset(0) }
+            ActionButton {
+                compact: true
+                enabled: filteredChannels.items.count > 0
+                text: copyNamesFeedback.running ? "已复制" : "复制名"
+                hint: "复制当前筛选结果中的通道名（每行一个）"
+                onClicked: {
+                    const names = []
+                    for (let i = 0; i < filteredChannels.items.count; ++i)
+                        names.push(filteredChannels.items.get(i).model.channelName)
+                    namesClipboard.text = names.join("\n")
+                    namesClipboard.selectAll()
+                    namesClipboard.copy()
+                    copyNamesFeedback.restart()
+                }
+            }
             ActionButton {
                 id: defaultRatesButton
+                enabled: table.editable
                 compact: true
                 text: "推荐频率"
                 hint: "按变量重要程度重置目标频率（核心 100 / 次要 50 / 辅助 20 / 状态 10 Hz）"
