@@ -23,6 +23,7 @@ Flickable {
         visible: false
         textFormat: TextEdit.PlainText
     }
+    Timer { id: dirCopyFeedback; interval: 1600 }
 
     function toggleRecording() {
         if (page.recording)
@@ -176,6 +177,19 @@ Flickable {
                             onClicked: {
                                 folder.currentFolder = Backend.recordFolder()
                                 folder.open()
+                            }
+                        }
+                        ActionButton {
+                            compact: true
+                            text: dirCopyFeedback.running ? "已复制" : "复制路径"
+                            enabled: Backend.view.recordDirectory.length > 0
+                            Accessible.name: "复制录制根目录路径"
+                            onClicked: {
+                                qualityClipboard.text = Backend.view.recordDirectory
+                                qualityClipboard.selectAll()
+                                qualityClipboard.copy()
+                                qualityClipboard.clear()
+                                dirCopyFeedback.restart()
                             }
                         }
                     }
