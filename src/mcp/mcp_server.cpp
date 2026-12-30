@@ -329,6 +329,7 @@ QJsonArray toolDefinitions()
     };
     add("get_status", "Inspect the shared connection, device, statistics, recording, replay and MCP settings.", true);
     add("get_connection_summary", "Return a compact summary of connection state, active source, port, and link quality counters.", true, {});
+    add("get_recording_status", "Read the current recording state, row and byte counts, duration, directory, and quality.", true, {});
     add("get_qos_summary", "Read live connection quality, packet and frame rates, drops, and CRC and COBS error counts.", true);
     add("get_motor_status", "Read all 14 motor feedback states. Missing or stale data is unknown.", true);
     add("get_motor_summary", "Aggregate online, offline, and unknown motor counts and list non-online motor names.", true);
@@ -389,6 +390,7 @@ const QJsonArray Tools = toolDefinitions();
 const QMap<QString, QString> Resources{
     {"skywalker://status", "get_status"}, {"skywalker://motors", "get_motor_status"},
     {"skywalker://connection/summary", "get_connection_summary"},
+    {"skywalker://recording/status", "get_recording_status"},
     {"skywalker://motors/summary", "get_motor_summary"},
     {"skywalker://channels", "list_channels"}, {"skywalker://channels/summary", "get_channel_summary"},
     {"skywalker://parameters", "list_parameters"},
@@ -768,6 +770,8 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
         }
         return summary;
     }
+    if (tool == "get_recording_status")
+        return QJsonObject::fromVariantMap(c->recording());
     if (tool == "get_status" || tool == "get_qos_summary") {
         auto status = connectionStatus(c);
         status.insert("stats", QJsonObject::fromVariantMap(c->stats()));
