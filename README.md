@@ -237,20 +237,23 @@ mkdir -p dist
 | 实时变量 | `Space` | 暂停或恢复曲线显示 |
 | 实时变量 | `R` | 重置绘图时间窗口，也可点击「重置视图」。输入文本时快捷键无效 |
 | 实时变量 | `Ctrl+F` | 展开变量目录并将焦点移到搜索框 |
+| 实时变量（`PlotPage`） | `Esc` | 清空变量搜索框 |
 | 实时变量（通道表） | 「复制名」 | 按显示顺序复制当前筛选结果中的通道名，每行一个 |
 | 实时变量（`PlotPage`） | `Ctrl+E` /「复制快照」 | 将当前绘图通道的名称和最新值复制为 CSV。编辑文本或无数据时快捷键无效 |
 | 实时变量（`PlotPage`） | 「复制列表」 | 将当前绘图通道名复制为纯文本，每行一个 |
 | 设备参数 | `Ctrl+F` | 聚焦参数搜索框并选中全部搜索文字 |
+| 设备参数（`ParamsPage`） | `Esc` | 清空参数搜索框 |
 | 设备参数 | 工具栏「复制 JSON」 | 将全部参数（包括未写入的修改）复制为格式化 JSON |
 | 设备参数（`ParamsPage`） | `Ctrl+Shift+J` /「复制差异 JSON」 | 有未写入的修改且参数操作空闲时，将差异复制为 JSON |
 | 数据录制 | `Ctrl+Shift+R` | 开始或停止录制。编辑文本或选择目录时无效 |
 | 数据录制（`RecordPage`） | 「打开目录」 | 在文件管理器中打开录制目录 |
+| 数据录制（`RecordPage`） | 「复制路径」 | 将录制路径复制到剪贴板 |
 | 历史回放 | `Space` | 播放或暂停 |
 | 历史回放 | `Left` / `Right` | 后退 / 前进 5 秒 |
 | 历史回放 | `Home` / `End` | 跳到回放开头 / 结尾 |
 | 历史回放 | `Q` | 分析当前回放并打开质量报告 |
 
-**QoS 快照**　底栏的 QoS 警告圆点提示链路质量异常。点击圆点打开弹窗，即可查看并一键复制当前诊断快照。
+**QoS 快照**　底栏的 QoS 警告圆点提示链路质量异常。串口发送错误（`uartTxErrors`）、发送队列丢包（`txQueueDrops`）和报文格式错误（`malformed`）也会触发警告。点击圆点打开弹窗，即可查看并一键复制当前诊断快照。
 
 **离线诊断**　`diag_gate`、`sl2_inspect`、`can_bus_budget`、`imu_drift_audit`、`motor_thermal_budget`、`telemetry_anomaly_report`、`batch_quality_report` 和 `sirin_audit` 的用法见 [离线诊断工具说明](tools/README.md)。
 
