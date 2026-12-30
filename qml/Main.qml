@@ -41,6 +41,7 @@ ApplicationWindow {
         const s = Backend.stats
         return s.rxErrors > 0 || s.txDrops > 0 || s.gaps > 0
                 || s.crc > 0 || s.cobs > 0 || s.invalid > 0
+                || s.uartTxErrors > 0 || s.txQueueDrops > 0 || s.malformed > 0
     }
     property bool restoring: true
 
