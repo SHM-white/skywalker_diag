@@ -228,7 +228,15 @@ Item {
                         Accessible.name: "搜索参数"
                         HoverHandler { id: searchHover }
                         ToolTip.visible: searchHover.hovered
-                        ToolTip.text: "搜索参数（Ctrl+F）"
+                        ToolTip.text: "搜索参数（Ctrl+F，Esc 清空）"
+                        Keys.onEscapePressed: event => {
+                            if (text.length > 0) {
+                                clear()
+                                event.accepted = true
+                            } else {
+                                event.accepted = false
+                            }
+                        }
                     }
                     ActionButton {
                         Layout.preferredWidth: 32
