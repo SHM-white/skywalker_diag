@@ -156,6 +156,16 @@ Item {
                 page.searchField.forceActiveFocus(Qt.ShortcutFocusReason)
         }
     }
+    Shortcut {
+        sequence: "Escape"
+        autoRepeat: false
+        enabled: page.visible && page.searchField !== null && page.searchField.activeFocus
+                 && page.searchField.length > 0 && !page.searchField.readOnly
+        onActivated: {
+            page.searchField.clear()
+            page.searchField.textEdited()
+        }
+    }
 
     ToolButton {
         id: clearSearch
@@ -206,7 +216,7 @@ Item {
     }
     ShortcutTip {
         control: page.searchField
-        text: "搜索信号（Ctrl+F）"
+        text: "搜索信号（Ctrl+F，Esc 清空）"
     }
 
     Panel {
