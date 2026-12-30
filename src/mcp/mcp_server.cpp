@@ -328,6 +328,7 @@ QJsonArray toolDefinitions()
                                  {"inputSchema", objectSchema(properties, required)}, {"annotations", hints}});
     };
     add("get_status", "Inspect the shared connection, device, statistics, recording, replay and MCP settings.", true);
+    add("get_connection_summary", "Return a compact summary of connection state, active source, port, and link quality counters.", true, {});
     add("get_qos_summary", "Read live connection quality, packet and frame rates, drops, and CRC and COBS error counts.", true);
     add("get_motor_status", "Read all 14 motor feedback states. Missing or stale data is unknown.", true);
     add("get_motor_summary", "Aggregate online, offline, and unknown motor counts and list non-online motor names.", true);
@@ -387,6 +388,7 @@ QJsonArray toolDefinitions()
 const QJsonArray Tools = toolDefinitions();
 const QMap<QString, QString> Resources{
     {"skywalker://status", "get_status"}, {"skywalker://motors", "get_motor_status"},
+    {"skywalker://connection/summary", "get_connection_summary"},
     {"skywalker://motors/summary", "get_motor_summary"},
     {"skywalker://channels", "list_channels"}, {"skywalker://channels/summary", "get_channel_summary"},
     {"skywalker://parameters", "list_parameters"},
@@ -751,6 +753,22 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
         replay.insert("loaded", loaded);
         replay.insert("paused", loaded && !playing);
         return replay;
+    }
+    if (tool == "get_connection_summary") {
+        const auto status = connectionStatus(c);
+        QJsonObject summary;
+        for (const auto key : {"phase", "online", "connectedOrTrying", "source", "port", "udpPort"})
+            summary.insert(key, status.value(key));
+
+        const auto stats = QJsonObject::fromVariantMap(c->stats());
+        static const QRegularExpression counter(
+            QStringLiteral("rate|per_?sec|hz$|[fpbs]ps$|crc|cobs|error|drop|lost|loss"),
+            QRegularExpression::CaseInsensitiveOption);
+        for (auto it = stats.constBegin(); it != stats.constEnd(); ++it) {
+            if (it.value().isDouble() && counter.match(it.key()).hasMatch())
+                summary.insert(it.key(), it.value());
+        }
+        return summary;
     }
     if (tool == "get_status" || tool == "get_qos_summary") {
         auto status = connectionStatus(c);
