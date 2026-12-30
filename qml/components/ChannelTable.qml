@@ -90,6 +90,14 @@ Panel {
                     if (table.catalog.filterText !== text)
                         table.catalog.filterText = text
                 }
+                Keys.onEscapePressed: event => {
+                    if (text.length > 0) {
+                        table.catalog.filterText = ""
+                        event.accepted = true
+                    } else {
+                        event.accepted = false
+                    }
+                }
             }
             ActionButton {
                 compact: true
