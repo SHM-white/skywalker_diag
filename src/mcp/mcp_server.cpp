@@ -761,12 +761,10 @@ QJsonObject McpServer::snapshot(const QString &tool, const QJsonObject &args) co
             summary.insert(key, status.value(key));
 
         const auto stats = QJsonObject::fromVariantMap(c->stats());
-        static const QRegularExpression counter(
-            QStringLiteral("rate|per_?sec|hz$|[fpbs]ps$|crc|cobs|error|drop|lost|loss"),
-            QRegularExpression::CaseInsensitiveOption);
-        for (auto it = stats.constBegin(); it != stats.constEnd(); ++it) {
-            if (it.value().isDouble() && counter.match(it.key()).hasMatch())
-                summary.insert(it.key(), it.value());
+        for (const auto key : {"rxErrors", "uartTxErrors", "txDrops", "txQueueDrops", "displayDrops", "crc", "cobs"}) {
+            const auto value = stats.value(key);
+            if (value.isDouble())
+                summary.insert(key, value);
         }
         return summary;
     }
